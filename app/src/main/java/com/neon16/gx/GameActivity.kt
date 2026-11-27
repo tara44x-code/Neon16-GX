@@ -129,11 +129,12 @@ class GameActivity : ComponentActivity() {
         lifecycleScope.launch {
             retroView.getGLRetroEvents().filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>().first()
             ready = true
-            applyCheats(Cheats.load(this@GameActivity, game.id))
-            val auto = Storage.stateFile(this@GameActivity, game.id, AUTO_SLOT)
-            if (settings.autoSave && auto.exists()) {
-                runCatching { retroView.unserializeState(auto.readBytes()) }
-                toast("تم استئناف آخر جلسة")
+            withContext(Dispatchers.IO) {
+                applyCheats(Cheats.load(this@GameActivity, game.id))
+                val auto = Storage.stateFile(this@GameActivity, game.id, AUTO_SLOT)
+                if (settings.autoSave && auto.exists() &&
+                    runCatching { retroView.unserializeState(auto.readBytes()) }.getOrDefault(false)
+                ) toast("تم استئناف آخر جلسة")
             }
         }
         lifecycleScope.launch {
@@ -152,7 +153,7 @@ class GameActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (isActive) {
                 delay(30_000)
-                if (ready && !menuOpen) persistSram(useEmulationThread = true)
+                if (ready && !menuOpen) withContext(Dispatchers.IO) { persistSram(useEmulationThread = true) }
             }
         }
 
@@ -267,8 +268,9 @@ class GameActivity : ComponentActivity() {
         var name by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
         fun commit() {
-            Cheats.save(this@GameActivity, game.id, cheats.toList())
-            applyCheats(cheats.toList())
+            val snapshot = cheats.toList()
+            Cheats.save(this@GameActivity, game.id, snapshot)
+            lifecycleScope.launch(Dispatchers.IO) { applyCheats(snapshot) }
         }
         Text("أدخل أكواد Game Genie / Pro Action Replay. يمكن فصل عدة أكواد بعلامة +", color = Color.LightGray, fontSize = 12.sp)
         cheats.forEachIndexed { i, c ->
@@ -314,12 +316,21 @@ class GameActivity : ComponentActivity() {
         if (ready && !menuOpen) retroView.frameSpeed = if (fastForward) 3 else 1
     }
 
+    /** Blocking (waits for the emulation thread) — call off the main thread. */
     private fun applyCheats(cheats: List<Cheat>) {
         if (!ready) return
-        // Disable every slot we might have used before, then re-apply the enabled ones.
-        repeat(32) { runCatching { retroView.setCheat(it, false, "") } }
-        cheats.forEachIndexed { i, c -> if (c.enabled) runCatching { retroView.setCheat(i, true, c.code) } }
+        synchronized(this) {
+            // Turn off what we enabled last time (indices shift when a cheat is deleted), then apply.
+            appliedCheats.forEachIndexed { i, c ->
+                if (c.enabled && c.code.isNotBlank()) runCatching { retroView.setCheat(i, false, c.code.trim()) }
+            }
+            cheats.forEachIndexed { i, c ->
+                if (c.enabled && c.code.isNotBlank()) runCatching { retroView.setCheat(i, true, c.code.trim()) }
+            }
+            appliedCheats = cheats
+        }
     }
+    private var appliedCheats: List<Cheat> = emptyList()
 
     private fun saveState(slot: Int) {
         if (!ready) return toast("انتظر بدء اللعبة")

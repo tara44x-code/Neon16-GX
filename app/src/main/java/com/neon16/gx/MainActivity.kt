@@ -40,7 +40,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -80,7 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.neon16.gx.core.ConsoleSystem
 import com.neon16.gx.data.Game
 import com.neon16.gx.data.GameLibrary
@@ -111,7 +111,7 @@ import java.util.Date
 
 enum class Screen(val title: String, val icon: ImageVector) {
     HOME("الرئيسية", Icons.Filled.Home),
-    LIBRARY("المكتبة", Icons.Filled.List),
+    LIBRARY("المكتبة", Icons.AutoMirrored.Filled.List),
     DOWNLOADS("التنزيلات", Icons.Filled.Refresh),
     ONLINE("السيرفر", Icons.Filled.Share),
     LAN("يد تحكم لاسلكية", Icons.Filled.AccountCircle),
