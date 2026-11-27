@@ -605,6 +605,7 @@ int LibretroDroid::readCapturedAudio(int16_t* out, int maxSamples) {
 
 void LibretroDroid::setVideoCapture(bool enabled) {
     {
+        std::lock_guard<std::mutex> readerLock(readerMutex);
         std::lock_guard<std::mutex> lock(videoCaptureMutex);
         videoCaptureEnabled = enabled;
         filteredDelivering = false;
@@ -694,6 +695,8 @@ void LibretroDroid::captureVideoFrame(const void* data, unsigned width, unsigned
 }
 
 int64_t LibretroDroid::readCapturedFrameI420(uint8_t* dst, int dstW, int dstH) {
+    std::lock_guard<std::mutex> readerLock(readerMutex);
+    if (dst == nullptr || dstW <= 0 || dstH <= 0) return -1;
     int w, h;
     int64_t seq;
     bool gl;
@@ -707,6 +710,7 @@ int64_t LibretroDroid::readCapturedFrameI420(uint8_t* dst, int dstW, int dstH) {
         readerSeq = seq;
     }
     const std::vector<uint32_t>& frame = readerFrame;
+    if (frame.size() < (size_t) w * h) return -1;
     uint8_t* yPlane = dst;
     uint8_t* uPlane = dst + dstW * dstH;
     uint8_t* vPlane = uPlane + (dstW / 2) * (dstH / 2);

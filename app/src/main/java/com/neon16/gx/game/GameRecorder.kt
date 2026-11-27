@@ -318,9 +318,11 @@ class GameRecorder(private val outFile: File, private val maxLines: Int, private
     fun stop(): Boolean {
         stopAt = System.nanoTime()
         running = false
+        // Let the worker threads finish their current frame first: turning capture off frees the
+        // native frame buffers they may still be reading.
+        workers.forEach { it.join(4_000) }
         LibretroDroid.setVideoCapture(false)
         LibretroDroid.setAudioCapture(false)
-        workers.forEach { it.join(4_000) }
         runCatching { audioCodec?.stop() }; runCatching { audioCodec?.release() }
         if (::videoCodec.isInitialized) { runCatching { videoCodec.stop() }; runCatching { videoCodec.release() } }
         val ok = synchronized(lock) {

@@ -33,8 +33,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 
+enum class SettingsPart { THEMES, SETTINGS }
+
 @Composable
-fun SettingsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: LibraryViewModel, part: SettingsPart = SettingsPart.SETTINGS, onBack: () -> Unit) {
     val s = vm.settings
     var filter by remember { mutableStateOf(s.filter) }
     var aspect by remember { mutableStateOf(s.aspect) }
@@ -59,10 +61,10 @@ fun SettingsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Neon.Cyan) }
-            Text("الإعدادات", style = Neon.glowText)
+            Text(if (part == SettingsPart.THEMES) "الثيمات والمظهر" else "الإعدادات", style = Neon.glowText)
         }
 
-        Section("الثيم والألوان") {
+        if (part == SettingsPart.THEMES) Section("الثيم والألوان") {
             ThemePicker(
                 title = "ألوان الواجهة",
                 current = Neon.ui,
@@ -79,6 +81,7 @@ fun SettingsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
             PadPreview()
         }
 
+        if (part == SettingsPart.SETTINGS) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Section("الصورة والدقة") {
             val auto = vm.profile?.autoFilter?.label
             Text(
@@ -230,6 +233,7 @@ fun SettingsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
         Section("حول") {
             DeveloperBadge(Modifier.fillMaxWidth(), height = 64.dp)
             Text("الإصدار ${com.neon16.gx.BuildConfig.VERSION_NAME}", color = Neon.TextDim, fontSize = 12.sp)
+        }
         }
     }
 }

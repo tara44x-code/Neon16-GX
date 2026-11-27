@@ -179,6 +179,9 @@ protected:
 private:
     std::mutex captureMutex;
     std::mutex videoCaptureMutex;
+    // Neon16: held while the recorder thread converts readerFrame, so stopping a recording can never
+    // free the buffer under it (was a SIGSEGV when pressing stop mid-conversion).
+    std::mutex readerMutex;
     bool netplayApplying = false;
     uint16_t netplayPorts[2] = { 0, 0 };
     uint16_t localJoypadMask();

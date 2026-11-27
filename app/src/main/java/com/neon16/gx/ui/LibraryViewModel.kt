@@ -43,6 +43,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Game whose details sheet is open. */
     var details by mutableStateOf<Game?>(null)
 
+    private var prefetching: kotlinx.coroutines.Job? = null
+
+    /** Saves every game's box art on the phone in the background, so the library works offline. */
+    private fun prefetchCovers() {
+        if (prefetching?.isActive == true) return
+        val list = games
+        prefetching = viewModelScope.launch(Dispatchers.IO) {
+            com.neon16.gx.data.CoverStore.prefetch(getApplication(), list)
+        }
+    }
+
     /** Single files picked with the document picker (no folder needed). */
     fun addFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -53,6 +64,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             val added = repo.addFiles(uris)
             games = withContext(Dispatchers.IO) { repo.load() }
             scanning = null
+            prefetchCovers()
             error = if (added.isEmpty()) "ما لكينا ألعاب مدعومة بالملفات المختارة" else "تمت إضافة ${added.size} لعبة 🎮"
         }
     }
@@ -97,6 +109,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             games = withContext(Dispatchers.IO) { repo.load() }
             profile = withContext(Dispatchers.Default) { DeviceProfiler.get(getApplication()) }
+            prefetchCovers()
         }
     }
 
@@ -133,6 +146,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 scanning = null
                 busy = false
             }
+            prefetchCovers()
         }
     }
 

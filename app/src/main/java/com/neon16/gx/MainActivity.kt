@@ -64,7 +64,8 @@ enum class Screen(val title: String, val icon: ImageVector) {
     NETPLAY("اللعب عبر الشبكة", Icons.Default.Wifi),
     FAVORITES("المفضلة", Icons.Default.Star),
     HISTORY("السجل", Icons.Default.History),
-    SETTINGS("التخصيص والثيمات", Icons.Default.Tune),
+    THEMES("الثيمات والمظهر", Icons.Default.Palette),
+    SETTINGS("الإعدادات", Icons.Default.Tune),
     ABOUT("حول", Icons.Default.Info),
 }
 
@@ -146,7 +147,8 @@ class MainActivity : ComponentActivity() {
                                 Screen.HISTORY -> LibraryScreen(vm, LibraryMode.HISTORY, ::play)
                                 Screen.DOWNLOADS -> DownloadsScreen(go)
                                 Screen.NETPLAY -> NetplayScreen()
-                                Screen.SETTINGS -> SettingsScreen(vm, onBack = { go(Screen.HOME) })
+                                Screen.THEMES -> SettingsScreen(vm, SettingsPart.THEMES, onBack = { go(Screen.HOME) })
+                                Screen.SETTINGS -> SettingsScreen(vm, SettingsPart.SETTINGS, onBack = { go(Screen.HOME) })
                                 Screen.ABOUT -> AboutScreen()
                             }
                         }
@@ -170,6 +172,8 @@ class MainActivity : ComponentActivity() {
                 Text("NEON16 GX", style = Neon.glowText)
                 Text("SNES • NES • SEGA  —  ${vm.games.size} لعبة", color = Neon.TextDim, fontSize = 12.sp)
             }
+            DeveloperBadge(height = 40.dp)
+            Spacer(Modifier.width(8.dp))
             IconButton({ go(Screen.NETPLAY) }) { Icon(Icons.Default.Wifi, "اللعب عبر الشبكة", tint = Neon.Cyan) }
             IconButton({ go(Screen.DOWNLOADS) }) { Icon(Icons.Default.CloudDownload, "التنزيلات", tint = Neon.Cyan) }
             IconButton({ go(Screen.SETTINGS) }) { Icon(Icons.Default.Settings, "الإعدادات", tint = Neon.Magenta) }
@@ -236,7 +240,7 @@ class MainActivity : ComponentActivity() {
             Tile("المفضلة", Icons.Default.Star, Color(0xFFFFD319)) { go(Screen.FAVORITES) },
             Tile("حفظ واستئناف", Icons.Default.SdCard, Color(0xFF00E5FF)) { go(Screen.HISTORY) },
             Tile("الإعدادات", Icons.Default.Build, Color(0xFFFF2BD6)) { go(Screen.SETTINGS) },
-            Tile("الثيمات والمظهر", Icons.Default.Palette, Color(0xFFC77DFF)) { go(Screen.SETTINGS) },
+            Tile("الثيمات والمظهر", Icons.Default.Palette, Color(0xFFC77DFF)) { go(Screen.THEMES) },
         )
         LazyVerticalGrid(
             columns = GridCells.Adaptive(170.dp),
@@ -402,6 +406,7 @@ class MainActivity : ComponentActivity() {
     private fun AboutScreen() {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Neon16 GX ${BuildConfig.VERSION_NAME}", style = Neon.glowText)
+            Text("تطوير: مهند سات لنك", color = Neon.Magenta, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             DeveloperBadge(Modifier.fillMaxWidth(), height = 64.dp)
             GameSystem.entries.forEach {
                 Text("• ${it.label} — محرك ${it.core.label}", color = Neon.Text, fontSize = 13.sp)

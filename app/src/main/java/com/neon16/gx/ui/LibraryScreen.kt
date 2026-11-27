@@ -43,6 +43,9 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.neon16.gx.data.Game
 import com.neon16.gx.data.GameSystem
+import com.neon16.gx.data.CoverStore
+import com.neon16.gx.data.LibretroUrls
+import androidx.compose.runtime.produceState
 
 enum class LibraryMode(val title: String, val empty: String) {
     ALL("كل الألعاب", "المكتبة فارغة"),
@@ -141,29 +144,29 @@ private fun Toolbar(vm: LibraryViewModel, mode: LibraryMode, onAddFolder: () -> 
 private fun SectionTitle(text: String) =
     Text(text, color = Neon.Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
 
-/** Box art from libretro-thumbnails, trying each candidate URL until one exists. */
+/**
+ * Box art / title screen / screenshot from libretro-thumbnails. Downloaded once and kept on the
+ * phone (CoverStore), so pictures stay there with no internet.
+ */
 @Composable
-fun CoverImage(game: Game, urls: List<String>, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun CoverImage(game: Game, art: LibretroUrls.Art, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
-    var attempt by remember(game.uri, game.dbName, urls) { mutableIntStateOf(0) }
-    val request = remember(urls, attempt) {
-        ImageRequest.Builder(context)
-            .data(urls.getOrNull(attempt))
-            .addHeader("User-Agent", "Mozilla/5.0 (Android) Neon16-GX")
-            .build()
+    val file by produceState(CoverStore.cached(context, game, art), game.uri, game.crc, game.dbName, art) {
+        if (value == null) value = CoverStore.get(context, game, art)
     }
-    SubcomposeAsyncImage(
-        model = request,
-        contentDescription = game.title,
-        contentScale = contentScale,
-        modifier = modifier,
-        error = { CoverFallback(game) },
-        loading = { CoverFallback(game) },
-        onError = { st ->
-            if (attempt < urls.lastIndex) attempt++
-            else com.neon16.gx.CrashReporter.crumb("no art for '${game.title}': ${st.result.throwable.message}")
-        },
-    )
+    val f = file
+    if (f == null) {
+        CoverFallback(game)
+    } else {
+        SubcomposeAsyncImage(
+            model = f,
+            contentDescription = game.title,
+            contentScale = contentScale,
+            modifier = modifier,
+            error = { CoverFallback(game) },
+            loading = { CoverFallback(game) },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -171,8 +174,7 @@ fun CoverImage(game: Game, urls: List<String>, modifier: Modifier = Modifier, co
 private fun GameCard(game: Game, modifier: Modifier = Modifier, onClick: () -> Unit, onLong: () -> Unit) {
     Column(modifier.combinedClickable(onClick = onClick, onLongClick = onLong)) {
         NeonPanel(Modifier.fillMaxWidth().aspectRatio(0.72f), radius = 14.dp) {
-            val urls = remember(game.uri, game.dbName) { game.coverUrls }
-            CoverImage(game, urls, Modifier.fillMaxSize())
+            CoverImage(game, LibretroUrls.Art.BOX, Modifier.fillMaxSize())
             Text(
                 game.system.shortLabel,
                 Modifier.align(Alignment.TopStart).padding(6.dp)
@@ -211,7 +213,7 @@ fun GameDetailsDialog(vm: LibraryViewModel, game: Game, onPlay: (Game) -> Unit) 
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.width(130.dp).aspectRatio(0.72f).clip(RoundedCornerShape(12.dp))) {
-                        CoverImage(game, remember(game.uri) { game.coverUrls }, Modifier.fillMaxSize())
+                        CoverImage(game, LibretroUrls.Art.BOX, Modifier.fillMaxSize())
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(game.title, color = Neon.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -223,10 +225,10 @@ fun GameDetailsDialog(vm: LibraryViewModel, game: Game, onPlay: (Game) -> Unit) 
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f).aspectRatio(4f / 3f).clip(RoundedCornerShape(10.dp))) {
-                        CoverImage(game, remember(game.uri) { game.titleUrls }, Modifier.fillMaxSize(), ContentScale.Fit)
+                        CoverImage(game, LibretroUrls.Art.TITLE, Modifier.fillMaxSize(), ContentScale.Fit)
                     }
                     Box(Modifier.weight(1f).aspectRatio(4f / 3f).clip(RoundedCornerShape(10.dp))) {
-                        CoverImage(game, remember(game.uri) { game.snapUrls }, Modifier.fillMaxSize(), ContentScale.Fit)
+                        CoverImage(game, LibretroUrls.Art.SNAP, Modifier.fillMaxSize(), ContentScale.Fit)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
