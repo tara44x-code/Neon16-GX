@@ -1,6 +1,6 @@
 package com.neon16.gx.net
 
-import com.neon16.gx.core.ConsoleSystem
+import com.neon16.gx.data.GameSystem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +14,7 @@ data class ServerInfo(val name: String, val motd: String, val version: String)
 data class RemoteGame(
     val id: String,
     val title: String,
-    val system: ConsoleSystem,
+    val system: GameSystem,
     val url: String,
     val fileName: String,
     val size: Long,
@@ -48,8 +48,9 @@ class ServerClient(baseUrl: String, private val token: String) {
             val o = arr.getJSONObject(i)
             val url = resolve(o.optString("url"))
             val fileName = o.optString("file").ifEmpty { url.substringAfterLast('/').substringBefore('?') }
-            val system = ConsoleSystem.fromId(o.optString("system"))
-                ?: ConsoleSystem.fromExtension(fileName.substringAfterLast('.', ""))
+            val ext = fileName.substringAfterLast('.', "")
+            val system = systemFromId(o.optString("system"), ext)
+                ?: GameSystem.fromExtension(ext)
                 ?: return@mapNotNull null
             RemoteGame(
                 id = o.optString("id", fileName),
@@ -133,7 +134,7 @@ class ServerClient(baseUrl: String, private val token: String) {
         conn.requestMethod = method
         conn.connectTimeout = 8000
         conn.readTimeout = 20000
-        conn.setRequestProperty("User-Agent", "Neon16-GX/1.0")
+        conn.setRequestProperty("User-Agent", "Neon16-GX")
         conn.setRequestProperty("Accept", "application/json, */*")
         if (token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer $token")
         return conn
@@ -162,6 +163,23 @@ class ServerClient(baseUrl: String, private val token: String) {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     companion object {
+        /** "snes" / "nes" / "fds" / "sega" (guessed further from the extension) / "genesis" / "sms" / "gg" / "sg" or an enum name. */
+        fun systemFromId(id: String?, ext: String): GameSystem? {
+            val v = id?.trim()?.lowercase().orEmpty()
+            if (v.isEmpty()) return null
+            return when (v) {
+                "snes", "sfc" -> GameSystem.SNES
+                "nes", "famicom" -> GameSystem.NES
+                "fds" -> GameSystem.FDS
+                "genesis", "megadrive", "md" -> GameSystem.GENESIS
+                "sms", "mastersystem" -> GameSystem.MASTER_SYSTEM
+                "gg", "gamegear" -> GameSystem.GAME_GEAR
+                "sg", "sg1000" -> GameSystem.SG1000
+                "sega" -> GameSystem.fromExtension(ext)?.takeIf { it.family == com.neon16.gx.data.Family.SEGA } ?: GameSystem.GENESIS
+                else -> GameSystem.entries.firstOrNull { it.name.equals(v, true) }
+            }
+        }
+
         fun normalize(url: String): String {
             val u = url.trim().trimEnd('/')
             if (u.isEmpty()) return ""

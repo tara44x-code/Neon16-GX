@@ -1,88 +1,185 @@
 package com.neon16.gx.data
 
 import android.content.Context
-import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONObject
 
-class Settings(context: Context) {
-    private val prefs = context.getSharedPreferences("neon", Context.MODE_PRIVATE)
-
-    var interfaceName: String
-        get() = prefs.getString("name", "NEON16 GX") ?: "NEON16 GX"
-        set(v) = prefs.edit { putString("name", v) }
-
-    var theme: Int
-        get() = prefs.getInt("theme", 0).coerceIn(0, THEMES.lastIndex)
-        set(v) = prefs.edit { putInt("theme", v) }
-
-    /** 0 = smooth, 1 = CRT, 2 = LCD, 3 = sharp */
-    var shader: Int
-        get() = prefs.getInt("shader", 3)
-        set(v) = prefs.edit { putInt("shader", v) }
-
-    var padOpacity: Float
-        get() = prefs.getFloat("pad_opacity", 0.75f)
-        set(v) = prefs.edit { putFloat("pad_opacity", v) }
-
-    var vibration: Boolean
-        get() = prefs.getBoolean("vibration", true)
-        set(v) = prefs.edit { putBoolean("vibration", v) }
-
-    var autoSave: Boolean
-        get() = prefs.getBoolean("auto_save", true)
-        set(v) = prefs.edit { putBoolean("auto_save", v) }
-
-    var audio: Boolean
-        get() = prefs.getBoolean("audio", true)
-        set(v) = prefs.edit { putBoolean("audio", v) }
-
-    /** Base URL of the user's own Neon16 server, e.g. https://example.com or http://192.168.1.10:8080 */
-    var serverUrl: String
-        get() = prefs.getString("server_url", "") ?: ""
-        set(v) = prefs.edit { putString("server_url", v.trim().trimEnd('/')) }
-
-    var serverToken: String
-        get() = prefs.getString("server_token", "") ?: ""
-        set(v) = prefs.edit { putString("server_token", v.trim()) }
-
-    var lastLanHost: String
-        get() = prefs.getString("lan_host", "") ?: ""
-        set(v) = prefs.edit { putString("lan_host", v.trim()) }
-
-    var playerName: String
-        get() = prefs.getString("player_name", "Player") ?: "Player"
-        set(v) = prefs.edit { putString("player_name", v) }
-
-    companion object {
-        val THEMES = listOf(
-            "RGB" to 0xFFE040FB,
-            "Cyber Blue" to 0xFF00E5FF,
-            "Green" to 0xFF39FF14,
-            "Red" to 0xFFFF1744,
-            "Gold" to 0xFFFFD700,
-            "Ice" to 0xFFEEEEFF,
-        )
-        val SHADERS = listOf("ناعم", "CRT", "LCD", "حاد (بكسل)")
-    }
+enum class VideoFilter(val label: String) {
+    AUTO("تلقائي حسب الجهاز"),
+    PIXEL("بكسل أصلي"),
+    SHARP("حاد ناعم"),
+    SMOOTH("تنعيم ذكي (CUT2)"),
+    ULTRA("دقة فائقة (CUT3)"),
+    XBRZ("xBRZ وضوح عالي"),
+    XBR("xBR ناعم"),
+    CRT("شاشة CRT"),
+    LCD("شاشة LCD"),
 }
 
-data class Cheat(val name: String, val code: String, val enabled: Boolean)
+/** How the picture fills the phone screen. [ratio] = forced display ratio (null = engine decides). */
+enum class AspectMode(val label: String, val ratio: Float?) {
+    ORIGINAL("أصلي", null),
+    INTEGER("بكسل مثالي", null),          // whole-number scaling: every console line = N screen lines
+    STRETCH_16_9("تمدد 16:9", 16f / 9f),
+    STRETCH_16_10("16:10", 16f / 10f),
+    STRETCH_3_2("3:2", 3f / 2f),
+    FULL("ملء الشاشة", null),
+}
 
-object Cheats {
-    fun load(context: Context, gameId: String): List<Cheat> = runCatching {
-        val f = Storage.cheatsFile(context, gameId)
-        if (!f.exists()) return emptyList()
-        val arr = JSONArray(f.readText())
-        (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            Cheat(o.optString("name"), o.optString("code"), o.optBoolean("enabled", true))
-        }
-    }.getOrDefault(emptyList())
+/** Colour output of the console's video chip, done by the engine itself (blargg NTSC filter). */
+enum class ColorMode(val label: String, val coreValue: String) {
+    ORIGINAL("أصلية نقية", "disabled"),
+    RGB("كيبل RGB", "rgb"),
+    SVIDEO("S-Video", "svideo"),
+    COMPOSITE("تلفزيون Composite", "composite"),
+    MONO("أبيض وأسود", "monochrome"),
+}
 
-    fun save(context: Context, gameId: String, cheats: List<Cheat>) {
-        val arr = JSONArray()
-        cheats.forEach { arr.put(JSONObject().put("name", it.name).put("code", it.code).put("enabled", it.enabled)) }
-        Storage.cheatsFile(context, gameId).writeText(arr.toString())
-    }
+enum class TouchMode(val label: String) {
+    AUTO("تلقائي (تختفي مع الجويستك)"),
+    ALWAYS("ظاهرة دائماً"),
+    HIDDEN("مخفية دائماً"),
+}
+
+/**
+ * Targets a physical controller button can be mapped to (RetroPad). [keyCode] is what we send to the core.
+ * Sega names in brackets: Genesis Plus GX maps RetroPad Y->A, B->B, A->C, L->X, X->Y, R->Z.
+ */
+enum class PadTarget(val label: String, val keyCode: Int) {
+    A("A  (سيجا C)", 96), B("B  (سيجا B)", 97),
+    X("X  (سيجا Y)", 99), Y("Y  (سيجا A)", 100),
+    L("L  (سيجا X)", 102), R("R  (سيجا Z)", 103),
+    START("START", 108), SELECT("SELECT / MODE", 109),
+    MENU("القائمة", -1),
+}
+
+/** Maximum height of recorded videos. AUTO follows the device profile. */
+enum class RecordQuality(val label: String, val lines: Int) {
+    AUTO("تلقائي", 0),
+    SD("480p (ملف صغير)", 480),
+    HD("720p", 720),
+    FHD("1080p", 1080),
+    QHD("1440p 2K (أعلى دقة)", 1440),
+}
+
+class Settings(context: Context) {
+    private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var romFolders: Set<String>
+        get() = p.getStringSet("folders", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("folders", v).apply()
+
+    var filter: VideoFilter
+        get() = runCatching { VideoFilter.valueOf(p.getString("filter", "AUTO")!!) }.getOrDefault(VideoFilter.AUTO)
+        set(v) = p.edit().putString("filter", v.name).apply()
+
+    var aspect: AspectMode
+        get() = runCatching { AspectMode.valueOf(p.getString("aspect", null)!!) }
+            .getOrElse { AspectMode.FULL }
+        set(v) = p.edit().putString("aspect", v.name).apply()
+
+    var touchMode: TouchMode
+        get() = runCatching { TouchMode.valueOf(p.getString("touchMode", "AUTO")!!) }.getOrDefault(TouchMode.AUTO)
+        set(v) = p.edit().putString("touchMode", v.name).apply()
+
+    /** Custom controller mapping: physical Android keycode -> target. Empty = default mapping. */
+    var padMap: Map<Int, PadTarget>
+        get() = (p.getString("padMap", "") ?: "").split(',').mapNotNull { e ->
+            val (k, t) = e.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val target = runCatching { PadTarget.valueOf(t) }.getOrNull() ?: return@mapNotNull null
+            k.toIntOrNull()?.let { it to target }
+        }.toMap()
+        set(v) = p.edit().putString("padMap", v.entries.joinToString(",") { "${it.key}:${it.value.name}" }).apply()
+
+    var sixButtonPad: Boolean
+        get() = p.getBoolean("six", true)
+        set(v) = p.edit().putBoolean("six", v).apply()
+
+    /** null = follow device profile */
+    var rewind: Boolean?
+        get() = if (p.contains("rewind")) p.getBoolean("rewind", true) else null
+        set(v) { if (v == null) p.edit().remove("rewind").apply() else p.edit().putBoolean("rewind", v).apply() }
+
+    // ---- Picture adjustment (applied on top of any filter) ----
+    var brightness: Float
+        get() = p.getFloat("bright", 0f)
+        set(v) = p.edit().putFloat("bright", v).apply()
+    var contrast: Float
+        get() = p.getFloat("contrast", 1f)
+        set(v) = p.edit().putFloat("contrast", v).apply()
+    var saturation: Float
+        get() = p.getFloat("sat", 1f)
+        set(v) = p.edit().putFloat("sat", v).apply()
+
+    fun colorAdjust() = com.swordfish.libretrodroid.ColorAdjust(brightness, contrast, saturation)
+
+    var colorMode: ColorMode
+        get() = runCatching { ColorMode.valueOf(p.getString("color", "ORIGINAL")!!) }.getOrDefault(ColorMode.ORIGINAL)
+        set(v) = p.edit().putString("color", v.name).apply()
+
+    /** Removes the console's sprite limit: less flicker when many objects are on screen. */
+    var noSpriteLimit: Boolean
+        get() = p.getBoolean("noSpriteLimit", false)
+        set(v) = p.edit().putBoolean("noSpriteLimit", v).apply()
+
+    /** Game Gear LCD ghosting, like the real handheld screen. */
+    var ggLcd: Boolean
+        get() = p.getBoolean("ggLcd", false)
+        set(v) = p.edit().putBoolean("ggLcd", v).apply()
+
+    /** Online-play relay address (empty = built-in). */
+    var relayUrl: String
+        get() = p.getString("relayUrl", "") ?: ""
+        set(v) = p.edit().putString("relayUrl", v.trim()).apply()
+
+    var recordQuality: RecordQuality
+        get() = runCatching { RecordQuality.valueOf(p.getString("recQ", "AUTO")!!) }.getOrDefault(RecordQuality.AUTO)
+        set(v) = p.edit().putString("recQ", v.name).apply()
+
+    /** Record the game sound with the video. */
+    var recordAudio: Boolean
+        get() = p.getBoolean("recAudio", true)
+        set(v) = p.edit().putBoolean("recAudio", v).apply()
+
+    /** NES / SNES turbo buttons on the touch pad. */
+    var turboButtons: Boolean
+        get() = p.getBoolean("turbo", true)
+        set(v) = p.edit().putBoolean("turbo", v).apply()
+
+    /** Your own Neon16 server (game catalog + cloud saves), see docs/SERVER_API.md. */
+    var serverUrl: String
+        get() = p.getString("serverUrl", "") ?: ""
+        set(v) = p.edit().putString("serverUrl", v.trim().trimEnd('/')).apply()
+
+    var serverToken: String
+        get() = p.getString("serverToken", "") ?: ""
+        set(v) = p.edit().putString("serverToken", v.trim()).apply()
+
+    var autoResume: Boolean
+        get() = p.getBoolean("autoResume", true)
+        set(v) = p.edit().putBoolean("autoResume", v).apply()
+
+    // ---- Theme ----
+    var uiPalette: com.neon16.gx.ui.NeonPalette
+        get() = com.neon16.gx.ui.NeonPalette.byId(p.getString("uiPal", null), p.getString("uiPalC", null))
+        set(v) = p.edit().putString("uiPal", v.id).putString("uiPalC", v.encode()).apply()
+
+    var padPalette: com.neon16.gx.ui.NeonPalette
+        get() = com.neon16.gx.ui.NeonPalette.byId(p.getString("padPal", null), p.getString("padPalC", null))
+        set(v) = p.edit().putString("padPal", v.id).putString("padPalC", v.encode()).apply()
+
+    // ---- Touch layout (per console) ----
+    fun layout(system: GameSystem) = com.neon16.gx.game.ControlsLayout.decode(p.getString("layout_${system.name}", null))
+    fun setLayout(system: GameSystem, layout: com.neon16.gx.game.ControlsLayout) =
+        p.edit().putString("layout_${system.name}", layout.encode()).apply()
+
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = p.edit().putBoolean("haptics", v).apply()
+
+    var controlsOpacity: Float
+        get() = p.getFloat("opacity", 0.75f)
+        set(v) = p.edit().putFloat("opacity", v).apply()
+
+    var controlsScale: Float
+        get() = p.getFloat("scale", 1f)
+        set(v) = p.edit().putFloat("scale", v).apply()
 }

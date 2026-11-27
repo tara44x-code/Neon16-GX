@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neon16 GX: neon gamepad (original artwork) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.5" android:fillColor="#1A0E2C"
+        android:pathData="M33,40 h42 a12,12 0 0 1 12,12 l3.5,16 a9,9 0 0 1 -15,7 l-8,-8 h-27 l-8,8 a9,9 0 0 1 -15,-7 l3.5,-16 a12,12 0 0 1 12,-12 z" />
+    <path android:strokeColor="#FF2BD6" android:strokeWidth="1.5"
+        android:pathData="M36,43 h36 a9,9 0 0 1 9,9" />
+    <path android:fillColor="#00E5FF" android:pathData="M34,50 h5 v5 h5 v5 h-5 v5 h-5 v-5 h-5 v-5 h5 z" />
+    <path android:fillColor="#FF1744" android:pathData="M76,52 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <path android:fillColor="#39FF14" android:pathData="M69,59 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <path android:fillColor="#FFD700" android:pathData="M83,59 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <path android:fillColor="#2979FF" android:pathData="M76,66 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <path android:fillColor="#E040FB" android:pathData="M48,56 h5 v3 h-5 z M56,56 h5 v3 h-5 z" />
+</vector>
