@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# libretro cores are downloaded by CI (scripts/fetch-cores.sh), not committed
+app/src/main/jniLibs/

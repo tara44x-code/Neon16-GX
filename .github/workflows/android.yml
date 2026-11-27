@@ -4,7 +4,7 @@ on:
     types: [published]
   workflow_dispatch:
   push:
-    branches: [main]
+  pull_request:
 permissions:
   contents: write
 jobs:
@@ -23,10 +23,12 @@ jobs:
         with:
           packages: 'platform-tools'
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Download emulator cores (Snes9x, FCEUmm, Genesis Plus GX)
+        run: ./scripts/fetch-cores.sh
       - run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: Neon16-GX-debug
+          name: Neon16-GX-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
