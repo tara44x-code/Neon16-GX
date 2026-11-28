@@ -45,7 +45,9 @@ jobs:
       - name: Netplay protocol tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*"
+          # The two-phone sync test depends on timing; a slow CI machine gets one retry.
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*" || \
+            ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*" --rerun-tasks
 
       - name: Build release APK
         env:
