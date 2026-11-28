@@ -163,6 +163,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(game: Game, resume: Boolean, onReady: (Game, File, Boolean) -> Unit) {
         if (loadingGame != null) return
         com.neon16.gx.data.BiosStore.missingMessage(getApplication(), game.system)?.let { error = it; return }
+        if (game.system == GameSystem.NEO_GEO && game.setName == null &&
+            com.neon16.gx.data.NeoGeo.resolveSet(getApplication(), game.fileName) == null) {
+            error = "ما عرفنا لعبة Neo Geo من اسم الملف «${game.fileName}». محاكي FinalBurn Neo يحتاج اسم المجموعة الأصلي مثل mslug.zip أو kof98.zip — رجّع اسم الملف الأصلي."
+            return
+        }
         viewModelScope.launch {
             loadingGame = game.title
             try {

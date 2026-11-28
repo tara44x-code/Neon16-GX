@@ -26,6 +26,8 @@ data class Game(
     val addedAt: Long = 0L,
     /** Extra files the game needs next to it (Sega CD .cue -> its .bin tracks): name -> uri. */
     val extras: Map<String, String> = emptyMap(),
+    /** Neo Geo: FinalBurn Neo set name (mslug), whatever the file is called. */
+    val setName: String? = null,
 ) {
     /** File name without extension / tags, e.g. "Earthworm Jim (U) [!].bin" -> "Earthworm Jim" */
     val fileTitle: String get() = TitleMatch.base(innerName ?: fileName)
@@ -44,6 +46,7 @@ data class Game(
         put("system", system.name); put("crc", crc); put("dbName", dbName ?: "")
         put("lastPlayed", lastPlayed); put("headerName", headerName ?: "")
         put("favorite", favorite); put("playCount", playCount); put("addedAt", addedAt)
+        setName?.let { put("setName", it) }
         if (extras.isNotEmpty()) put("extras", JSONObject().apply { extras.forEach { (k, v) -> put(k, v) } })
     }
 
@@ -60,6 +63,7 @@ data class Game(
             favorite = o.optBoolean("favorite"),
             playCount = o.optInt("playCount"),
             addedAt = o.optLong("addedAt"),
+            setName = o.optString("setName").ifEmpty { null },
             extras = o.optJSONObject("extras")?.let { e -> e.keys().asSequence().associateWith { e.getString(it) } } ?: emptyMap(),
         )
     }
@@ -221,7 +225,8 @@ class LibraryRepository(private val context: Context) {
     private fun build(uri: Uri, fileName: String, inner: String?, system: GameSystem, stream: InputStream): Game {
         val (crc, altCrc, head) = crcAndHeader(system, stream)
         if (system == GameSystem.NEO_GEO) {
-            return Game(uri.toString(), fileName, inner, system, crc, NeoGeo.fullName(context, fileName))
+            val set = NeoGeo.resolveSet(context, fileName)
+            return Game(uri.toString(), fileName, inner, system, crc, set?.let { NeoGeo.nameOfSet(context, it) }, setName = set)
         }
         val header = RomHeader.parse(system, head)
         val shownName = inner ?: fileName
@@ -270,7 +275,12 @@ class LibraryRepository(private val context: Context) {
         val dir = File(context.cacheDir, "roms").apply { mkdirs() }
         // FinalBurn Neo and .cue sheets need the original file names; everything else gets a safe one.
         val mainName = when {
-            game.system == GameSystem.NEO_GEO || game.extras.isNotEmpty() -> game.fileName
+            game.system == GameSystem.NEO_GEO -> {
+                val set = game.setName ?: NeoGeo.resolveSet(context, game.fileName)
+                    ?: error("اسم ملف Neo Geo غير معروف: ${game.fileName}")
+                "$set.${game.romExtension}"
+            }
+            game.extras.isNotEmpty() -> game.fileName
             else -> "${game.crc}.${game.romExtension}"
         }
         val needed = buildMap {
