@@ -64,6 +64,12 @@ print(f"NEO_GEO.tsv: {len(names)} FBNeo sets, {len(neo)} Neo Geo games")
 PY
 
 ( cd "$tmp/cht" && zip -q -r -9 "$OLDPWD/$assets/cheats.zip" . )
+
+# FinalBurn Neo reads its own cheat files (<set>.ini), not libretro .cht codes.
+git clone -q --depth 1 https://github.com/finalburnneo/FBNeo-cheats "$tmp/fbcheats"
+rm -f "$assets/fbneo_cheats.zip"
+( cd "$tmp/fbcheats/cheats" && zip -q -9 "$OLDPWD/$assets/fbneo_cheats.zip" *.ini )
+echo "FBNeo cheats: $(ls "$tmp/fbcheats/cheats" | wc -l) files"
 date -u +%Y-%m-%d > "$assets/db/version.txt"
 rm -rf "$tmp"
 echo "Offline database ready:"; ls -la "$assets/db" "$assets/cheats.zip"

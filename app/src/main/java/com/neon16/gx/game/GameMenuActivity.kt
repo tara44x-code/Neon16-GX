@@ -70,6 +70,8 @@ class GameMenuActivity : ComponentActivity() {
         const val RES_FILTER_CHANGED = "filter"
         const val RES_ASPECT_CHANGED = "aspect"
         const val RES_IMAGE_CHANGED = "image"
+        const val RES_CORE_CHEATS = "core_cheats"
+        private const val EXTRA_CORE_CHEATS = "core_cheats"
         const val ACTION_SAVE = "save"
         const val ACTION_LOAD = "load"
         const val ACTION_RESET = "reset"
@@ -92,8 +94,9 @@ class GameMenuActivity : ComponentActivity() {
         private const val EXTRA_NET_CODE = "net_room"
 
         /** [netStatus]: null when not in two-player mode, else a short status line. */
-        fun intent(context: Context, game: Game, netStatus: String? = null, roomCode: String? = null) =
+        fun intent(context: Context, game: Game, netStatus: String? = null, roomCode: String? = null, coreCheats: String? = null) =
             Intent(context, GameMenuActivity::class.java)
+                .putExtra(EXTRA_CORE_CHEATS, coreCheats)
                 .putExtra(EXTRA_GAME, game.toJson().toString())
                 .putExtra(EXTRA_NET, netStatus)
                 .putExtra(EXTRA_NET_CODE, roomCode)
@@ -106,6 +109,8 @@ class GameMenuActivity : ComponentActivity() {
     private var filterChanged = false
     private var aspectChanged = false
     private var imageChanged = false
+    /** FinalBurn Neo cheats changed in this menu: option key -> value. */
+    private val coreCheatChanges = mutableMapOf<String, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,7 +129,8 @@ class GameMenuActivity : ComponentActivity() {
                             when (page) {
                                 "main" -> MainPage(onCheats = { page = "cheats" }, onNet = { page = "net" })
                                 "net" -> NetPage(onBack = { page = "main" })
-                                "cheats" -> CheatsPage(onBack = { page = "main" })
+                                "cheats" -> if (intent.hasExtra(EXTRA_CORE_CHEATS) && intent.getStringExtra(EXTRA_CORE_CHEATS) != null)
+                                    CoreCheatsPage(onBack = { page = "main" }) else CheatsPage(onBack = { page = "main" })
                             }
                         }
                     }
@@ -141,6 +147,7 @@ class GameMenuActivity : ComponentActivity() {
             putExtra(RES_FILTER_CHANGED, filterChanged)
             putExtra(RES_ASPECT_CHANGED, aspectChanged)
             putExtra(RES_IMAGE_CHANGED, imageChanged)
+            if (coreCheatChanges.isNotEmpty()) putExtra(RES_CORE_CHEATS, org.json.JSONObject(coreCheatChanges as Map<*, *>).toString())
         })
     }
 
@@ -289,6 +296,51 @@ class GameMenuActivity : ComponentActivity() {
             }) { Text("☁ تنزيل وتحميل", color = Neon.Bg) }
         }
         status?.let { Text(it, color = Neon.TextDim, fontSize = 12.sp) }
+    }
+
+    /** FinalBurn Neo (Neo Geo) cheats: each cheat is a core option with a list of choices. */
+    @Composable
+    private fun CoreCheatsPage(onBack: () -> Unit) {
+        data class Item(val key: String, val title: String, val values: List<String>)
+        val items = remember {
+            runCatching {
+                val arr = org.json.JSONArray(intent.getStringExtra(EXTRA_CORE_CHEATS))
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    val (title, values) = com.neon16.gx.data.FbneoCheats.parse(o.optString("d"))
+                    Item(o.getString("k"), title, values) to o.optString("v")
+                }
+            }.getOrDefault(emptyList())
+        }
+        val current = remember { mutableStateMapOf<String, String>().apply { items.forEach { (item, v) -> put(item.key, v) } } }
+        Column(Modifier.fillMaxSize().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Neon.Cyan) }
+                Text("الجيتات", style = Neon.glowText.copy(fontSize = 20.sp))
+            }
+            if (items.isEmpty()) {
+                Text("ما لكينا جيتات لهاي اللعبة بحزمة FinalBurn Neo.", color = Neon.TextDim, fontSize = 13.sp)
+            } else {
+                Text("اختار الخيار اللي تريده لكل جيت، وينطبق أول ما ترجع للعبة.", color = Neon.TextDim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items.forEach { (item, _) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.title, color = Neon.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item.values.forEach { v ->
+                                NeonChip(com.neon16.gx.data.FbneoCheats.label(v), current[item.key] == v) {
+                                    current[item.key] = v
+                                    coreCheatChanges[item.key] = v
+                                    setResultFor(null)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Composable

@@ -218,7 +218,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             rumbleEventsEnabled = false
             preferLowLatencyAudio = true
             skipDuplicateFrames = profile.skipDuplicateFrames
-            variables = coreVariables()
+            variables = coreVariables() + fbneoCheatVariables()
             colorAdjust = settings.colorAdjust()
         }
         retroView = GLRetroView(this, data)
@@ -269,6 +269,17 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 Variable("fceumm_nospritelimit", noLimit),
             )
         }
+    }
+
+    /** FinalBurn Neo set name = the file name the core loads (mslug.zip -> mslug). */
+    private val fbneoSet: String? get() =
+        if (game.system.core == com.neon16.gx.data.Core.FBNEO) File(romPath).nameWithoutExtension.lowercase() else null
+
+    /** Installs the game's FBNeo cheat file and returns the cheats the player turned on last time. */
+    private fun fbneoCheatVariables(): Array<Variable> {
+        val set = fbneoSet ?: return emptyArray()
+        com.neon16.gx.data.FbneoCheats.install(this, set)
+        return com.neon16.gx.data.FbneoCheats.saved(this, set).map { (k, v) -> Variable(k, v) }.toTypedArray()
     }
 
     /** Console picture height in lines and display ratio, for pixel-perfect (integer) scaling. */
@@ -564,7 +575,14 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             pendingFrame = grabFrame()
             withContext(Dispatchers.Default) { saveSram(); saveAutoState() }
             pendingFrame?.let { f -> withContext(Dispatchers.IO) { writeThumb(f, thumbFile(stateFile(this@GameActivity, game, AUTO_SLOT, wideCore))) } }
-            menuLauncher.launch(GameMenuActivity.intent(this@GameActivity, game, netStatus, netCode))
+            val coreCheats = if (fbneoSet != null) runCatching {
+                org.json.JSONArray().apply {
+                    retroView.getVariables().filter { com.neon16.gx.data.FbneoCheats.isCheat(it) }.forEach { v ->
+                        put(org.json.JSONObject().put("k", v.key).put("v", v.value).put("d", v.description))
+                    }
+                }.toString()
+            }.getOrNull() else null
+            menuLauncher.launch(GameMenuActivity.intent(this@GameActivity, game, netStatus, netCode, coreCheats))
             menuOpening = false
         }
     }
@@ -590,6 +608,16 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             CrashReporter.crumb("image options: color=${settings.colorMode} noFlicker=${settings.noSpriteLimit}")
             lifecycleScope.launch(Dispatchers.Default + safe) { retroView.updateVariables(*coreVariables()) }
             retroView.colorAdjust = settings.colorAdjust()
+        }
+        data.getStringExtra(GameMenuActivity.RES_CORE_CHEATS)?.let { json ->
+            val set = fbneoSet ?: return@let
+            val o = org.json.JSONObject(json)
+            val changed = o.keys().asSequence().associateWith { o.getString(it) }
+            if (changed.isNotEmpty()) {
+                com.neon16.gx.data.FbneoCheats.save(this, set, changed)
+                retroView.updateVariables(*changed.map { (k, v) -> Variable(k, v) }.toTypedArray())
+                message = "تم تحديث الجيتات"
+            }
         }
         if (data.getBooleanExtra(GameMenuActivity.RES_CHEATS_CHANGED, false)) {
             lifecycleScope.launch(safe) {
