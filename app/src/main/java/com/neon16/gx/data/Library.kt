@@ -73,6 +73,11 @@ data class Game(
 }
 
 class LibraryRepository(private val context: Context) {
+    companion object {
+        /** Raise when identification changes so existing libraries are re-checked. */
+        const val LIBRARY_VERSION = 3
+    }
+
     private val file = File(context.filesDir, "library.json")
     private val db = GameDatabase(context)
 
@@ -81,12 +86,14 @@ class LibraryRepository(private val context: Context) {
         val arr = JSONArray(file.readText())
         (0 until arr.length()).mapNotNull { runCatching { Game.fromJson(arr.getJSONObject(it)) }.getOrNull() }
             .filterNot { it.isBios }
+            .let(::dedupe)
     }.getOrDefault(emptyList())
 
     /** The same game found twice (two folders, zip + plain file): keep one, the one already played. */
     private fun dedupe(games: List<Game>): List<Game> = games
         .sortedWith(compareByDescending<Game> { it.lastPlayed }.thenByDescending { it.favorite })
         .distinctBy { "${it.system.name}:${it.crc}" }
+        .distinctBy { g -> g.dbName?.let { "${g.system.name}:$it" } ?: g.uri }
         .sortedBy { it.title.lowercase() }
 
     @Synchronized
@@ -149,6 +156,9 @@ class LibraryRepository(private val context: Context) {
     suspend fun scan(treeUri: Uri, reidentify: Boolean = true, onProgress: (String) -> Unit): List<Game> = withContext(Dispatchers.IO) {
         val known = load().associateBy { it.uri }
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext known.values.toList()
+        // After an app update that identifies games better, every file is checked again once.
+        val marker = File(context.filesDir, "library_v$LIBRARY_VERSION")
+        val recheckAll = !marker.exists()
         val found = mutableListOf<Game>()
 
         fun walk(dir: DocumentFile, depth: Int) {
@@ -179,7 +189,7 @@ class LibraryRepository(private val context: Context) {
                 }
                 val uri = f.uri.toString()
                 val cached = known[uri]
-                if (cached != null && (cached.dbName != null || !reidentify)) { found += cached; continue }
+                if (cached != null && !recheckAll && (cached.dbName != null || !reidentify)) { found += cached; continue }
                 onProgress(name)
                 runCatching { identify(f.uri, name, ext, cueTracks[uri].orEmpty()) }.getOrNull()?.let {
                     if (it.isBios) { runCatching { BiosStore.import(context, f.uri, name) }; return@let }
@@ -196,6 +206,7 @@ class LibraryRepository(private val context: Context) {
         val otherFolders = known.values.filter { g -> found.none { it.uri == g.uri } && !g.uri.startsWith(treeUriPrefix(treeUri)) }
         val result = dedupe(found + otherFolders)
         save(result)
+        runCatching { marker.writeText("") }
         result
     }
 
@@ -243,6 +254,12 @@ class LibraryRepository(private val context: Context) {
         }
         val header = RomHeader.parse(system, head)
         val shownName = inner ?: fileName
+        // A Sega CD BIOS (128 KB, "BOOT ROM" in its header) is not a Mega Drive game.
+        if (system == GameSystem.GENESIS && lastSize == 128L * 1024 && (
+                header?.name?.contains("BOOT", true) == true || header?.name?.contains("CD", true) == true ||
+                    Regex("""(?i)(sega.?cd|mega.?cd|scd|bios)""").containsMatchIn(shownName))) {
+            return Game(uri.toString(), fileName, inner, system, crc, "[BIOS] Sega CD")
+        }
         val hints = listOfNotNull(TitleMatch.base(shownName), header?.name)
         val tags = TitleMatch.tags(shownName)
         val dbName = altCrc?.let { db.identify(system, it, null, emptyList(), tags) }
@@ -255,6 +272,8 @@ class LibraryRepository(private val context: Context) {
      * ROMs: 16-byte iNES header on NES, 512-byte copier header on some SNES dumps), and the first
      * 512 bytes (cartridge header).
      */
+    private var lastSize = 0L
+
     private fun crcAndHeader(system: GameSystem, stream: InputStream): Triple<String, String?, ByteArray> {
         val crc = CRC32(); val buf = ByteArray(64 * 1024)
         val head = java.io.ByteArrayOutputStream(512)
@@ -271,6 +290,7 @@ class LibraryRepository(private val context: Context) {
             pos += n
         }
         val h = head.toByteArray()
+        lastSize = pos
         val alt = when {
             system.core == Core.FCEUMM && h.size >= 4 && h[0] == 'N'.code.toByte() && h[1] == 'E'.code.toByte() &&
                 h[2] == 'S'.code.toByte() && h[3] == 0x1A.toByte() -> c16.value
