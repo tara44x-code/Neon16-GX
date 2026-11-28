@@ -176,7 +176,6 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(8.dp))
             IconButton({ go(Screen.NETPLAY) }) { Icon(Icons.Default.Wifi, "اللعب عبر الشبكة", tint = Neon.Cyan) }
             IconButton({ go(Screen.DOWNLOADS) }) { Icon(Icons.Default.CloudDownload, "التنزيلات", tint = Neon.Cyan) }
-            IconButton({ go(Screen.SETTINGS) }) { Icon(Icons.Default.Settings, "الإعدادات", tint = Neon.Magenta) }
         }
     }
 
@@ -404,16 +403,12 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AboutScreen() {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Neon16 GX ${BuildConfig.VERSION_NAME}", style = Neon.glowText)
-            Text("تطوير: مهند سات لنك", color = Neon.Magenta, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Neon16 GX", style = Neon.glowText)
+            Text("تطوير: مهند سات لنك", color = Neon.Magenta, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             DeveloperBadge(Modifier.fillMaxWidth(), height = 64.dp)
-            GameSystem.entries.forEach {
-                Text("• ${it.label} — محرك ${it.core.label}", color = Neon.Text, fontSize = 13.sp)
-            }
-            Text("الأغلفة من libretro-thumbnails • أسماء الألعاب والجيتات من libretro-database • الواجهة الأمامية LibretroDroid (GPLv3).",
-                color = Neon.TextDim, fontSize = 12.sp)
-            Text("التطبيق ما يحتوي أي ألعاب. استخدم نسخك الخاصة أو ألعاب مجانية (Homebrew).", color = Neon.TextDim, fontSize = 12.sp)
+            Text("المحاكيات", color = Neon.Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            GameSystem.entries.forEach { Text("• ${it.label}", color = Neon.Text, fontSize = 15.sp) }
         }
     }
 }

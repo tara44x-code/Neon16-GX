@@ -29,7 +29,7 @@ const VERSION = '1.0.0';
 const SYSTEMS = {
   snes: ['sfc', 'smc', 'fig', 'swc', 'bs', 'zip'],
   nes: ['nes', 'fds', 'unf', 'unif', 'zip'],
-  sega: ['md', 'gen', 'smd', 'bin', 'sms', 'gg', 'sg', 'zip'],
+  sega: ['md', 'gen', 'smd', 'bin', '32x', 'sms', 'gg', 'sg', 'zip'],
 };
 const SAFE = /^[A-Za-z0-9._-]{1,128}$/;
 

@@ -48,7 +48,7 @@ import kotlin.math.hypot
  * Button chain (checked in both sources):
  *  LibretroDroid: Android BUTTON_A -> RetroPad A, B -> B, X -> X, Y -> Y, L1 -> L, R1 -> R.
  *  Snes9x / FCEUmm: RetroPad = the console's own buttons (A, B, X, Y, L, R).
- *  Genesis Plus GX: RetroPad Y -> Sega A, B -> B, A -> C, L -> X, X -> Y, R -> Z, Select -> Mode;
+ *  Genesis Plus GX / PicoDrive: RetroPad Y -> Sega A, B -> B, A -> C, L -> X, X -> Y, R -> Z, Select -> Mode;
  *                   Master System / Game Gear: B -> button 1, A -> button 2.
  */
 object SegaKeys {
@@ -151,7 +151,7 @@ fun padItems(cfg: ControlsConfig): List<PadItem> {
             list += PadItem("BTN_SELECT", "SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, bc, -50f, 0f, PadKind.PILL)
             list += PadItem("BTN_START", "START", KeyEvent.KEYCODE_BUTTON_START, bc, 50f, 0f, PadKind.PILL)
         }
-        sys == GameSystem.GENESIS && cfg.sixButtons -> {
+        sys.isMegaDrive && cfg.sixButtons -> {
             list += PadItem("BTN_C", "C", SegaKeys.C, br, 0f, 0f, colorT = 0.4f)
             list += PadItem("BTN_B", "B", SegaKeys.B, br, b * 1.17f, 0f, colorT = 0.2f)
             list += PadItem("BTN_A", "A", SegaKeys.A, br, b * 2.34f, 0f, colorT = 0f)
@@ -161,7 +161,7 @@ fun padItems(cfg: ControlsConfig): List<PadItem> {
             list += PadItem("BTN_MODE", "MODE", SegaKeys.MODE, bc, -50f, 0f, PadKind.PILL)
             list += PadItem("BTN_START", "START", SegaKeys.START, bc, 50f, 0f, PadKind.PILL)
         }
-        sys == GameSystem.GENESIS -> {
+        sys.isMegaDrive -> {
             list += PadItem("BTN_C", "C", SegaKeys.C, br, 0f, b * 0.5f, colorT = 0.4f)
             list += PadItem("BTN_B", "B", SegaKeys.B, br, b * 1.17f, b * 0.25f, colorT = 0.2f)
             list += PadItem("BTN_A", "A", SegaKeys.A, br, b * 2.34f, 0f, colorT = 0f)

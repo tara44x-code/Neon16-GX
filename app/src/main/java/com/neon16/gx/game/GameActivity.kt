@@ -254,6 +254,9 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 Variable("genesis_plus_gx_no_sprite_limit", noLimit),
                 Variable("genesis_plus_gx_lcd_filter", if (settings.ggLcd) "enabled" else "disabled"),
             )
+            com.neon16.gx.data.Core.PICODRIVE -> arrayOf(
+                Variable("picodrive_sprlim", noLimit),
+            )
             com.neon16.gx.data.Core.SNES9X -> arrayOf(
                 Variable("snes9x_blargg", if (color == "svideo") "s-video" else color),
             )
@@ -405,7 +408,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
         CrashReporter.crumb("core ready")
         recoverFromLastCrash()
         lifecycleScope.launch(Dispatchers.Default + safe) {
-            if (game.system == GameSystem.GENESIS && settings.sixButtonPad) {
+            if (game.system.isMegaDrive && settings.sixButtonPad) {
                 runCatching {
                     val options = retroView.getControllers().firstOrNull().orEmpty()
                     options.firstOrNull { it.description?.contains("6") == true }?.let {
@@ -710,7 +713,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
     /** Both phones must use identical controllers before the shared start state. */
     private fun prepareNetplayCore() {
-        if (game.system == GameSystem.GENESIS) {
+        if (game.system.isMegaDrive) {
             sixButtonId?.let { id -> runCatching { LibretroDroid.setControllerType(0, id); LibretroDroid.setControllerType(1, id) } }
         }
         if (fastForward) { fastForward = false }

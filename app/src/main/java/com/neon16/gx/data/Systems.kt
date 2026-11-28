@@ -7,6 +7,7 @@ enum class Core(val library: String, val label: String) {
     SNES9X("libsnes9x_libretro_android.so", "Snes9x"),
     FCEUMM("libfceumm_libretro_android.so", "FCEUmm"),
     GENESIS_PLUS_GX("libgenesis_plus_gx_libretro_android.so", "Genesis Plus GX"),
+    PICODRIVE("libpicodrive_libretro_android.so", "PicoDrive"),
 }
 
 enum class Family(val label: String) { NINTENDO("نينتندو"), SEGA("سيجا") }
@@ -34,6 +35,8 @@ enum class GameSystem(
         setOf("fds"), Core.FCEUMM, Family.NINTENDO, 240, 4f / 3f),
     GENESIS("Mega Drive / Genesis", "MD", "Sega - Mega Drive - Genesis",
         setOf("md", "gen", "bin", "smd", "68k"), Core.GENESIS_PLUS_GX, Family.SEGA, 224, 4f / 3f),
+    SEGA_32X("Sega 32X", "32X", "Sega - 32X",
+        setOf("32x"), Core.PICODRIVE, Family.SEGA, 224, 4f / 3f),
     MASTER_SYSTEM("Master System", "SMS", "Sega - Master System - Mark III",
         setOf("sms"), Core.GENESIS_PLUS_GX, Family.SEGA, 192, 4f / 3f),
     GAME_GEAR("Game Gear", "GG", "Sega - Game Gear",
@@ -42,6 +45,9 @@ enum class GameSystem(
         setOf("sg"), Core.GENESIS_PLUS_GX, Family.SEGA, 192, 4f / 3f);
 
     val isNintendo: Boolean get() = family == Family.NINTENDO
+
+    /** Mega Drive pad (3 / 6 buttons): Mega Drive / Genesis and 32X. */
+    val isMegaDrive: Boolean get() = this == GENESIS || this == SEGA_32X
 
     companion object {
         val allExtensions: Set<String> = entries.flatMap { it.extensions }.toSet()

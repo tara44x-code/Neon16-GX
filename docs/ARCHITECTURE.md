@@ -10,6 +10,7 @@ extended [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (`libretr
 | SNES | Snes9x |
 | NES, FDS | FCEUmm |
 | Mega Drive, Master System, Game Gear, SG-1000 | Genesis Plus GX |
+| Sega 32X | PicoDrive (no BIOS needed) |
 
 ## Features → code
 | Feature | Where |

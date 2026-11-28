@@ -62,7 +62,7 @@ object RomHeader {
     class Info(val serial: String?, val name: String?)
 
     fun parse(system: GameSystem, head: ByteArray): Info? {
-        if (system != GameSystem.GENESIS || head.size < 0x190) return null
+        if (!system.isMegaDrive || head.size < 0x190) return null
         fun str(off: Int, len: Int) = String(head, off, len, Charsets.ISO_8859_1).replace(Regex("""\s+"""), " ").trim()
         if (!str(0x100, 16).contains("SEGA")) return null
         val overseas = str(0x150, 48); val domestic = str(0x120, 48)

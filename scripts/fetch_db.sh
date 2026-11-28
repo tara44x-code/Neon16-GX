@@ -9,6 +9,7 @@ SYSTEMS=(
   "NES|Nintendo - Nintendo Entertainment System"
   "FDS|Nintendo - Family Computer Disk System"
   "GENESIS|Sega - Mega Drive - Genesis"
+  "SEGA_32X|Sega - 32X"
   "MASTER_SYSTEM|Sega - Master System - Mark III"
   "GAME_GEAR|Sega - Game Gear"
   "SG1000|Sega - SG-1000"
