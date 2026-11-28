@@ -221,6 +221,14 @@ fun SettingsScreen(vm: LibraryViewModel, part: SettingsPart = SettingsPart.SETTI
                         Column(Modifier.weight(1f)) {
                             Text(b.label, color = Neon.Text, fontSize = 14.sp)
                             Text(b.fileName, color = Neon.TextDim, fontSize = 11.sp)
+                            if (ok && b == com.neon16.gx.data.BiosFile.NEO_GEO) {
+                                val check = remember(refresh) { com.neon16.gx.data.BiosStore.checkNeoGeo(context) }
+                                if (check != null && check.missing.isNotEmpty())
+                                    Text("⚠ الملف قديم أو ناقص: ${check.missing.joinToString("، ")} — جيب neogeo.zip من نسخة FBNeo حديثة",
+                                        color = Neon.Magenta, fontSize = 11.sp)
+                                else if (check?.biosName != null)
+                                    Text("BIOS المستخدم: ${check.biosName}", color = Neon.TextDim, fontSize = 11.sp)
+                            }
                         }
                         if (ok) TextButton({ com.neon16.gx.data.BiosStore.remove(context, b); refresh++ }) { Text("حذف", color = Neon.TextDim) }
                     }

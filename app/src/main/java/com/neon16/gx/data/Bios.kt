@@ -22,10 +22,52 @@ object BiosStore {
         GameSystem.SEGA_CD ->
             if (BiosFile.forSystem(system).any { isPresent(context, it) }) null
             else "ألعاب Sega CD تحتاج ملف BIOS (مثل bios_CD_U.bin). أضفه من الإعدادات ← ملفات BIOS."
-        GameSystem.NEO_GEO ->
-            if (isPresent(context, BiosFile.NEO_GEO)) null
-            else "ألعاب Neo Geo تحتاج ملف neogeo.zip. أضفه من الإعدادات ← ملفات BIOS (أو حطه بمجلد الألعاب)."
+        GameSystem.NEO_GEO -> {
+            val check = checkNeoGeo(context)
+            when {
+                check == null -> "ألعاب Neo Geo تحتاج ملف neogeo.zip. أضفه من الإعدادات ← ملفات BIOS (أو حطه بمجلد الألعاب)."
+                check.missing.isNotEmpty() -> "ملف neogeo.zip اللي عندك قديم أو ناقص، وما يشتغل ويا FinalBurn Neo.\n" +
+                    "الملفات الناقصة: ${check.missing.joinToString("، ")}\n" +
+                    "جيب neogeo.zip من نسخة FBNeo حديثة واستورده من الإعدادات ← ملفات BIOS."
+                else -> null
+            }
+        }
         else -> null
+    }
+
+    /** [missing] = files FinalBurn Neo always needs; [mode] = fbneo-neogeo-mode to use (null = default). */
+    class NeoGeoCheck(val missing: List<String>, val mode: String?, val biosName: String?)
+
+    // Always required by FinalBurn Neo, whatever BIOS is chosen.
+    private val neoRequired = mapOf(0x94416d67L to "sm1.sm1", 0xc2ea0cfdL to "sfix.sfix")
+    // System BIOS images FinalBurn Neo knows: CRC -> (core option value, name). First = the default one.
+    private val neoBioses = linkedMapOf(
+        0x91b64be3L to (null to "sp-s3.sp1"),
+        0x9036d879L to ("MVS_EUR" to "sp-s2.sp1"), 0xc7f2fa45L to ("MVS_EUR" to "sp-s.sp1"), 0x03cc9f6aL to ("MVS_EUR" to "sp-45.sp1"),
+        0xe72943deL to ("MVS_USA" to "sp-u2.sp1"), 0x62f021f4L to ("MVS_USA" to "sp1-u2"), 0x2723a5b5L to ("MVS_USA" to "sp-e.sp1"),
+        0x1179a30fL to ("MVS_USA" to "sp1-u4.bin"), 0x2025b7a2L to ("MVS_USA" to "sp1-u3.bin"),
+        0xf0e8f27dL to ("MVS_JAP" to "vs-bios.rom"), 0xacede59cL to ("MVS_JAP" to "sp-j2.sp1"), 0x9fb0abe4L to ("MVS_JAP" to "sp1.jipan.1024"),
+        0x486cb450L to ("MVS_JAP" to "sp-j3.sp1"), 0xdff6d41fL to ("MVS_JAP" to "japan-j3.bin"), 0xfbc6d469L to ("MVS_JAP" to "sp1-j3.bin"),
+        0xd27a71f1L to ("AES_EUR" to "neo-epo.bin"), 0x16d0c132L to ("AES_JAP" to "neo-po.bin"),
+        0xa7aab458L to ("UNIBIOS" to "uni-bios_4_0.rom"), 0x24858466L to ("UNIBIOS" to "uni-bios_3_3.rom"),
+        0xa4e8b9b3L to ("UNIBIOS" to "uni-bios_3_2.rom"), 0x0c58093fL to ("UNIBIOS" to "uni-bios_3_1.rom"),
+        0xa97c89a9L to ("UNIBIOS" to "uni-bios_3_0.rom"), 0x27664eb5L to ("UNIBIOS" to "uni-bios_2_3.rom"),
+    )
+
+    /**
+     * Looks inside the stored neogeo.zip (by CRC, like FinalBurn Neo does). Picks a BIOS the zip really
+     * has, so an older neogeo.zip without sp-s3.sp1 still works. Null when there is no neogeo.zip.
+     */
+    fun checkNeoGeo(context: Context): NeoGeoCheck? {
+        val f = file(context, BiosFile.NEO_GEO)
+        if (!f.exists() || f.length() == 0L) return null
+        val crcs = runCatching {
+            java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().map { it.crc }.toSet() }
+        }.getOrDefault(emptySet())
+        val missing = neoRequired.filterKeys { it !in crcs }.values.toMutableList()
+        val found = neoBioses.entries.firstOrNull { it.key in crcs }?.value
+        if (found == null) missing += "BIOS (sp-s3.sp1 أو غيره)"
+        return NeoGeoCheck(missing, found?.first, found?.second)
     }
 
     /** True if a file with this name looks like a BIOS (so a folder scan imports it instead of listing it as a game). */

@@ -254,7 +254,10 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 Variable("genesis_plus_gx_no_sprite_limit", noLimit),
                 Variable("genesis_plus_gx_lcd_filter", if (settings.ggLcd) "enabled" else "disabled"),
             )
-            com.neon16.gx.data.Core.FBNEO -> arrayOf()
+            com.neon16.gx.data.Core.FBNEO ->
+                // Use a BIOS that the player's neogeo.zip really contains.
+                com.neon16.gx.data.BiosStore.checkNeoGeo(this)?.mode
+                    ?.let { arrayOf(Variable("fbneo-neogeo-mode", it)) } ?: arrayOf()
             com.neon16.gx.data.Core.PICODRIVE -> arrayOf(
                 Variable("picodrive_sprlim", noLimit),
             )
