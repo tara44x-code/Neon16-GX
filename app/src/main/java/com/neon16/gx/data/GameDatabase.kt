@@ -32,7 +32,7 @@ class GameDatabase(private val context: Context) {
     @Synchronized
     fun refreshOnline(): Int {
         var ok = 0
-        GameSystem.entries.forEach { sys ->
+        GameSystem.entries.filter { it.datFolder != null }.forEach { sys ->
             if (runCatching { Net.download(LibretroUrls.datUrl(sys), File(dir, "${sys.name}.dat")) }.getOrDefault(false)) ok++
         }
         cache.clear()
@@ -40,6 +40,7 @@ class GameDatabase(private val context: Context) {
     }
 
     private fun table(system: GameSystem): Table = cache[system] ?: run {
+        if (system.datFolder == null) return Table(emptyMap(), emptyMap(), emptyList())
         val file = OfflineDb.dat(context, system)   // bundled in the APK -> works offline
         if (!file.exists()) runCatching { Net.download(LibretroUrls.datUrl(system), file) }
         if (!file.exists()) return Table(emptyMap(), emptyMap(), emptyList())

@@ -24,6 +24,8 @@ data class Game(
     val favorite: Boolean = false,
     val playCount: Int = 0,
     val addedAt: Long = 0L,
+    /** Extra files the game needs next to it (Sega CD .cue -> its .bin tracks): name -> uri. */
+    val extras: Map<String, String> = emptyMap(),
 ) {
     /** File name without extension / tags, e.g. "Earthworm Jim (U) [!].bin" -> "Earthworm Jim" */
     val fileTitle: String get() = TitleMatch.base(innerName ?: fileName)
@@ -42,6 +44,7 @@ data class Game(
         put("system", system.name); put("crc", crc); put("dbName", dbName ?: "")
         put("lastPlayed", lastPlayed); put("headerName", headerName ?: "")
         put("favorite", favorite); put("playCount", playCount); put("addedAt", addedAt)
+        if (extras.isNotEmpty()) put("extras", JSONObject().apply { extras.forEach { (k, v) -> put(k, v) } })
     }
 
     companion object {
@@ -57,6 +60,7 @@ data class Game(
             favorite = o.optBoolean("favorite"),
             playCount = o.optInt("playCount"),
             addedAt = o.optLong("addedAt"),
+            extras = o.optJSONObject("extras")?.let { e -> e.keys().asSequence().associateWith { e.getString(it) } } ?: emptyMap(),
         )
     }
 }
@@ -93,10 +97,21 @@ class LibraryRepository(private val context: Context) {
     /** Adds single files picked by the user (document picker). */
     suspend fun addFiles(uris: List<Uri>): List<Game> = withContext(Dispatchers.IO) {
         val known = load()
-        val added = uris.mapNotNull { u ->
-            val name = DocumentFile.fromSingleUri(context, u)?.name ?: u.lastPathSegment ?: return@mapNotNull null
+        val named = uris.mapNotNull { u ->
+            (DocumentFile.fromSingleUri(context, u)?.name ?: u.lastPathSegment)?.let { it to u }
+        }
+        // A .cue picked together with its .bin tracks becomes one Sega CD game.
+        val byName = named.associate { it.first.lowercase() to it.second }
+        val cueTracks = named.filter { it.first.lowercase().endsWith(".cue") }.associate { (_, u) ->
+            u.toString() to runCatching { cueFiles(u) }.getOrDefault(emptyList())
+                .mapNotNull { t -> byName[t.lowercase()]?.let { t to it.toString() } }.toMap()
+        }
+        val trackNames = cueTracks.values.flatMap { it.keys }.map { it.lowercase() }.toSet()
+        val added = named.mapNotNull { (name, u) ->
+            if (name.lowercase() in trackNames) return@mapNotNull null
+            if (BiosStore.looksLikeBios(name)) { runCatching { BiosStore.import(context, u, name) }; return@mapNotNull null }
             val ext = name.substringAfterLast('.', "").lowercase()
-            runCatching { identify(u, name, ext) }.getOrNull()?.copy(addedAt = System.currentTimeMillis())
+            runCatching { identify(u, name, ext, cueTracks[u.toString()].orEmpty()) }.getOrNull()?.copy(addedAt = System.currentTimeMillis())
         }
         val result = (known.filterNot { k -> added.any { it.uri == k.uri } } + added).sortedBy { it.title.lowercase() }
         save(result)
@@ -122,16 +137,35 @@ class LibraryRepository(private val context: Context) {
 
         fun walk(dir: DocumentFile, depth: Int) {
             if (depth > 6) return
-            for (f in dir.listFiles()) {
+            val files = dir.listFiles()
+            // Sega CD: a .cue lists its .bin tracks; those tracks are part of the disc, not Mega Drive games.
+            val byName = files.filter { it.isFile }.associateBy { it.name.orEmpty() }
+            val cueTracks = mutableMapOf<String, Map<String, String>>()
+            files.filter { it.name.orEmpty().lowercase().endsWith(".cue") }.forEach { cue ->
+                val tracks = runCatching { cueFiles(cue.uri) }.getOrDefault(emptyList())
+                cueTracks[cue.uri.toString()] = tracks.mapNotNull { t ->
+                    val f = byName[t] ?: byName.entries.firstOrNull { it.key.equals(t, true) }?.value
+                    f?.let { t to it.uri.toString() }
+                }.toMap()
+            }
+            val trackNames = cueTracks.values.flatMap { it.keys }.map { it.lowercase() }.toSet()
+            for (f in files) {
                 if (f.isDirectory) { walk(f, depth + 1); continue }
                 val name = f.name ?: continue
                 val ext = name.substringAfterLast('.', "").lowercase()
                 if (ext !in GameSystem.allExtensions && ext !in GameSystem.archiveExtensions) continue
+                if (name.lowercase() in trackNames) continue
+                if (BiosStore.looksLikeBios(name)) {
+                    // BIOS found in the games folder: install it once, don't list it as a game.
+                    val already = BiosFile.entries.any { it.fileName.equals(name, true) && BiosStore.isPresent(context, it) }
+                    if (!already) runCatching { BiosStore.import(context, f.uri, name) }
+                    continue
+                }
                 val uri = f.uri.toString()
                 val cached = known[uri]
                 if (cached != null && (cached.dbName != null || !reidentify)) { found += cached; continue }
                 onProgress(name)
-                runCatching { identify(f.uri, name, ext) }.getOrNull()?.let {
+                runCatching { identify(f.uri, name, ext, cueTracks[uri].orEmpty()) }.getOrNull()?.let {
                     found += it.copy(
                         lastPlayed = cached?.lastPlayed ?: 0L, favorite = cached?.favorite ?: false,
                         playCount = cached?.playCount ?: 0, addedAt = cached?.addedAt ?: System.currentTimeMillis(),
@@ -150,27 +184,45 @@ class LibraryRepository(private val context: Context) {
 
     private fun treeUriPrefix(treeUri: Uri) = "$treeUri/document/"
 
-    private fun identify(uri: Uri, name: String, ext: String): Game? {
+    private fun identify(uri: Uri, name: String, ext: String, extras: Map<String, String> = emptyMap()): Game? {
         val input = context.contentResolver.openInputStream(uri) ?: return null
         input.use { stream ->
             if (ext == "zip") {
+                var neoGeo = NeoGeo.isKnownSet(context, name)
                 ZipInputStream(stream).use { zip ->
-                    while (true) {
-                        val e = zip.nextEntry ?: return null
-                        val innerExt = e.name.substringAfterLast('.', "").lowercase()
+                    var seen = 0
+                    while (seen < 16) {
+                        val e = zip.nextEntry ?: break
+                        seen++
+                        val entry = e.name.substringAfterLast('/')
+                        if (NeoGeo.looksLikeRomPart(entry)) { neoGeo = true; break }
+                        val innerExt = entry.substringAfterLast('.', "").lowercase()
                         val system = GameSystem.fromExtension(innerExt) ?: continue
-                        val inner = e.name.substringAfterLast('/')
-                        return build(uri, name, inner, system, zip)
+                        if (system.isDisc || system == GameSystem.NEO_GEO) continue
+                        return build(uri, name, entry, system, zip)
                     }
                 }
+                if (!neoGeo) return null
+                // Neo Geo romset: FinalBurn Neo loads it by its short name (mslug.zip).
+                return context.contentResolver.openInputStream(uri)?.use { build(uri, name, null, GameSystem.NEO_GEO, it) }
             }
             val system = GameSystem.fromExtension(ext) ?: return null
-            return build(uri, name, null, system, stream)
+            return build(uri, name, null, system, stream).copy(extras = extras)
         }
+    }
+
+    /** Track file names listed in a .cue sheet. */
+    private fun cueFiles(uri: Uri): List<String> {
+        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.toString(Charsets.ISO_8859_1) ?: return emptyList()
+        return Regex("""(?im)^\s*FILE\s+"?([^"\r\n]+?)"?\s+(BINARY|WAVE|MOTOROLA|AIFF|MP3)\s*$""").findAll(text)
+            .map { it.groupValues[1].substringAfterLast('/').substringAfterLast('\\') }.toList()
     }
 
     private fun build(uri: Uri, fileName: String, inner: String?, system: GameSystem, stream: InputStream): Game {
         val (crc, altCrc, head) = crcAndHeader(system, stream)
+        if (system == GameSystem.NEO_GEO) {
+            return Game(uri.toString(), fileName, inner, system, crc, NeoGeo.fullName(context, fileName))
+        }
         val header = RomHeader.parse(system, head)
         val shownName = inner ?: fileName
         val hints = listOfNotNull(TitleMatch.base(shownName), header?.name)
@@ -190,7 +242,9 @@ class LibraryRepository(private val context: Context) {
         val head = java.io.ByteArrayOutputStream(512)
         val c16 = CRC32(); val c512 = CRC32()
         var pos = 0L
-        while (true) {
+        // Discs and arcade sets are huge: their first 4 MB identify them well enough.
+        val limit = if (system.isDisc || system == GameSystem.NEO_GEO) 4L * 1024 * 1024 else Long.MAX_VALUE
+        while (pos < limit) {
             val n = stream.read(buf); if (n < 0) break
             crc.update(buf, 0, n)
             if (head.size() < 512) head.write(buf, 0, minOf(n, 512 - head.size()))
@@ -208,26 +262,54 @@ class LibraryRepository(private val context: Context) {
         return Triple("%08X".format(crc.value), alt?.let { "%08X".format(it) }, h)
     }
 
-    /** Copies (or extracts) the ROM to a cache file the core can open by path. */
+    /**
+     * Copies (or extracts) the game to a cache folder the core can open by path. The last game's files
+     * are kept, so reopening the same (possibly huge CD) game is instant.
+     */
     suspend fun prepareRom(game: Game): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "roms").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() } // keep only the current game
-        val out = File(dir, "${game.crc}.${game.romExtension}")
-        val input = context.contentResolver.openInputStream(Uri.parse(game.uri))
-            ?: error("Cannot open ${game.fileName}")
-        input.use { stream ->
-            if (game.innerName != null) {
-                ZipInputStream(stream).use { zip ->
-                    while (true) {
-                        val e = zip.nextEntry ?: error("ROM not found in archive")
-                        if (e.name.substringAfterLast('/') == game.innerName) {
-                            out.outputStream().use { zip.copyTo(it) }; break
+        // FinalBurn Neo and .cue sheets need the original file names; everything else gets a safe one.
+        val mainName = when {
+            game.system == GameSystem.NEO_GEO || game.extras.isNotEmpty() -> game.fileName
+            else -> "${game.crc}.${game.romExtension}"
+        }
+        val needed = buildMap {
+            put(mainName, game.uri)
+            putAll(game.extras)
+        }
+        val keep = needed.keys + (if (game.system == GameSystem.NEO_GEO) setOf(BiosFile.NEO_GEO.fileName) else emptySet())
+        dir.listFiles()?.forEach { if (it.name !in keep || it.name.endsWith(".tmp")) it.deleteRecursively() }
+
+        val out = File(dir, mainName)
+        fun copyTo(target: File, uri: String, inner: String?) {
+            val expected = if (inner == null) runCatching {
+                DocumentFile.fromSingleUri(context, Uri.parse(uri))?.length()?.takeIf { it > 0 }
+                    ?: Uri.parse(uri).path?.let { File(it).length() }
+            }.getOrNull() else null
+            if (target.exists() && expected != null && target.length() == expected) return
+            val tmp = File(target.path + ".tmp")
+            val input = context.contentResolver.openInputStream(Uri.parse(uri)) ?: error("Cannot open ${target.name}")
+            input.use { stream ->
+                if (inner != null) {
+                    ZipInputStream(stream).use { zip ->
+                        while (true) {
+                            val e = zip.nextEntry ?: error("ROM not found in archive")
+                            if (e.name.substringAfterLast('/') == inner) { tmp.outputStream().use { zip.copyTo(it) }; break }
                         }
                     }
+                } else {
+                    tmp.outputStream().use { stream.copyTo(it, 256 * 1024) }
                 }
-            } else {
-                out.outputStream().use { stream.copyTo(it) }
             }
+            target.delete()
+            if (!tmp.renameTo(target)) error("Cannot write ${target.name}")
+        }
+        copyTo(out, game.uri, game.innerName)
+        game.extras.forEach { (name, uri) -> copyTo(File(dir, name), uri, null) }
+        if (game.system == GameSystem.NEO_GEO) {
+            // FinalBurn Neo looks for neogeo.zip next to the game.
+            val bios = BiosStore.file(context, BiosFile.NEO_GEO)
+            if (bios.exists()) bios.copyTo(File(dir, bios.name), overwrite = true)
         }
         out
     }

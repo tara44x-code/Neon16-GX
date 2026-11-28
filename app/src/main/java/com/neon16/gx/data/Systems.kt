@@ -8,9 +8,10 @@ enum class Core(val library: String, val label: String) {
     FCEUMM("libfceumm_libretro_android.so", "FCEUmm"),
     GENESIS_PLUS_GX("libgenesis_plus_gx_libretro_android.so", "Genesis Plus GX"),
     PICODRIVE("libpicodrive_libretro_android.so", "PicoDrive"),
+    FBNEO("libfbneo_libretro_android.so", "FinalBurn Neo"),
 }
 
-enum class Family(val label: String) { NINTENDO("نينتندو"), SEGA("سيجا") }
+enum class Family(val label: String) { NINTENDO("نينتندو"), SEGA("سيجا"), SNK("SNK") }
 
 /**
  * Consoles. [dbName] matches the libretro-database / libretro-thumbnails folder names, which is how
@@ -26,6 +27,8 @@ enum class GameSystem(
     val family: Family,
     val lines: Int,
     val ratio: Float,
+    /** libretro-database metadat folder of the DAT used to identify games (null = none). */
+    val datFolder: String? = "no-intro",
 ) {
     SNES("Super Nintendo", "SNES", "Nintendo - Super Nintendo Entertainment System",
         setOf("sfc", "smc", "fig", "swc", "bs"), Core.SNES9X, Family.NINTENDO, 224, 4f / 3f),
@@ -37,17 +40,25 @@ enum class GameSystem(
         setOf("md", "gen", "bin", "smd", "68k"), Core.GENESIS_PLUS_GX, Family.SEGA, 224, 4f / 3f),
     SEGA_32X("Sega 32X", "32X", "Sega - 32X",
         setOf("32x"), Core.PICODRIVE, Family.SEGA, 224, 4f / 3f),
+    SEGA_CD("Sega CD / Mega-CD", "CD", "Sega - Mega-CD - Sega CD",
+        setOf("chd", "cue", "iso"), Core.GENESIS_PLUS_GX, Family.SEGA, 224, 4f / 3f, datFolder = "redump"),
     MASTER_SYSTEM("Master System", "SMS", "Sega - Master System - Mark III",
         setOf("sms"), Core.GENESIS_PLUS_GX, Family.SEGA, 192, 4f / 3f),
     GAME_GEAR("Game Gear", "GG", "Sega - Game Gear",
         setOf("gg"), Core.GENESIS_PLUS_GX, Family.SEGA, 144, 10f / 9f),
     SG1000("SG-1000", "SG", "Sega - SG-1000",
-        setOf("sg"), Core.GENESIS_PLUS_GX, Family.SEGA, 192, 4f / 3f);
+        setOf("sg"), Core.GENESIS_PLUS_GX, Family.SEGA, 192, 4f / 3f),
+    /** Neo Geo MVS/AES: FinalBurn Neo romsets (.zip named like mslug.zip) or single .neo files. */
+    NEO_GEO("Neo Geo", "NEO", "FBNeo - Arcade Games",
+        setOf("neo"), Core.FBNEO, Family.SNK, 224, 4f / 3f, datFolder = null);
 
     val isNintendo: Boolean get() = family == Family.NINTENDO
 
     /** Mega Drive pad (3 / 6 buttons): Mega Drive / Genesis and 32X. */
-    val isMegaDrive: Boolean get() = this == GENESIS || this == SEGA_32X
+    val isMegaDrive: Boolean get() = this == GENESIS || this == SEGA_32X || this == SEGA_CD
+
+    /** Disc images are big: they are identified by their first megabytes only. */
+    val isDisc: Boolean get() = this == SEGA_CD
 
     companion object {
         val allExtensions: Set<String> = entries.flatMap { it.extensions }.toSet()
@@ -65,7 +76,7 @@ object LibretroUrls {
     private const val DB_RAW = "https://raw.githubusercontent.com/libretro/libretro-database/master"
     private const val THUMBS = "https://thumbnails.libretro.com"
 
-    fun datUrl(system: GameSystem) = "$DB_RAW/metadat/no-intro/${Uri.encode(system.dbName)}.dat"
+    fun datUrl(system: GameSystem) = "$DB_RAW/metadat/${system.datFolder ?: "no-intro"}/${Uri.encode(system.dbName)}.dat"
 
     fun cheatUrl(system: GameSystem, gameName: String) =
         "$DB_RAW/cht/${Uri.encode(system.dbName)}/${Uri.encode(gameName)}.cht"
@@ -101,4 +112,16 @@ object LibretroUrls {
 
     fun artUrl(system: GameSystem, gameName: String, art: Art = Art.BOX): String =
         "$THUMBS/${Uri.encode(system.dbName)}/${art.folder}/${Uri.encode(safeName(gameName))}.png"
+}
+
+/** BIOS files the user adds (never bundled). Stored in files/system (and files/system/fbneo). */
+enum class BiosFile(val fileName: String, val label: String, val system: GameSystem) {
+    SEGA_CD_US("bios_CD_U.bin", "Sega CD (أمريكي)", GameSystem.SEGA_CD),
+    SEGA_CD_EU("bios_CD_E.bin", "Mega-CD (أوروبي)", GameSystem.SEGA_CD),
+    SEGA_CD_JP("bios_CD_J.bin", "Mega-CD (ياباني)", GameSystem.SEGA_CD),
+    NEO_GEO("neogeo.zip", "Neo Geo", GameSystem.NEO_GEO);
+
+    companion object {
+        fun forSystem(system: GameSystem) = entries.filter { it.system == system }
+    }
 }

@@ -185,6 +185,52 @@ fun SettingsScreen(vm: LibraryViewModel, part: SettingsPart = SettingsPart.SETTI
             ) { Text("تحديث من الإنترنت", color = Neon.Cyan) }
         }
 
+        Section("ملفات BIOS (Sega CD و Neo Geo)") {
+            val scope = rememberCoroutineScope()
+            var refresh by remember { mutableIntStateOf(0) }
+            var result by remember { mutableStateOf("") }
+            val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+            ) { uris ->
+                if (uris.isEmpty()) return@rememberLauncherForActivityResult
+                scope.launch {
+                    result = withContext(Dispatchers.IO) {
+                        val added = mutableListOf<com.neon16.gx.data.BiosFile>()
+                        var rejected = 0
+                        uris.forEach { u ->
+                            val name = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, u)?.name ?: "bios"
+                            val r = runCatching { com.neon16.gx.data.BiosStore.import(context, u, name) }.getOrDefault(emptyList())
+                            if (r.isEmpty()) rejected++ else added += r
+                        }
+                        buildString {
+                            if (added.isNotEmpty()) append("✓ تمت إضافة: " + added.distinct().joinToString("، ") { it.label })
+                            if (rejected > 0) { if (isNotEmpty()) append("\n"); append("✕ $rejected ملف مو BIOS معروف") }
+                        }
+                    }
+                    refresh++
+                }
+            }
+            Text("التطبيق ما يحتوي BIOS. أضف ملفاتك مرة وحدة: لـ Sega CD ملف bios_CD_U.bin / E / J (أي اسم، يتعرف عليه تلقائياً)، ولـ Neo Geo ملف neogeo.zip. وإذا كانت بمجلد الألعاب تنضاف لحالها.",
+                color = Neon.TextDim, fontSize = 11.sp)
+            key(refresh) {
+                com.neon16.gx.data.BiosFile.entries.forEach { b ->
+                    val ok = com.neon16.gx.data.BiosStore.isPresent(context, b)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (ok) "✓" else "✕", color = if (ok) Neon.Cyan else Neon.Magenta, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(b.label, color = Neon.Text, fontSize = 14.sp)
+                            Text(b.fileName, color = Neon.TextDim, fontSize = 11.sp)
+                        }
+                        if (ok) TextButton({ com.neon16.gx.data.BiosStore.remove(context, b); refresh++ }) { Text("حذف", color = Neon.TextDim) }
+                    }
+                }
+            }
+            Button(onClick = { pick.launch(arrayOf("*/*")) }, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan),
+                modifier = Modifier.fillMaxWidth()) { Text("استيراد BIOS", color = Neon.Bg, fontWeight = FontWeight.Bold) }
+            if (result.isNotEmpty()) Text(result, color = Neon.TextDim, fontSize = 12.sp)
+        }
+
         Section("تسجيل الفيديو") {
             Text("دقة التسجيل: كلما زادت الدقة صار الفيديو أوضح والملف أكبر", color = Neon.TextDim, fontSize = 12.sp)
             FlowRowCompat {

@@ -167,6 +167,15 @@ fun padItems(cfg: ControlsConfig): List<PadItem> {
             list += PadItem("BTN_A", "A", SegaKeys.A, br, b * 2.34f, 0f, colorT = 0f)
             list += PadItem("BTN_START", "START", SegaKeys.START, bc, 0f, 0f, PadKind.PILL)
         }
+        sys == GameSystem.NEO_GEO -> {
+            // FinalBurn Neo (classic pad): A -> RetroPad B, B -> A, C -> Y, D -> X, coin = Select.
+            list += PadItem("BTN_A", "A", KeyEvent.KEYCODE_BUTTON_B, br, b * 3.45f, 0f, colorT = 0f)
+            list += PadItem("BTN_B", "B", KeyEvent.KEYCODE_BUTTON_A, br, b * 2.3f, b * 0.35f, colorT = 0.33f)
+            list += PadItem("BTN_C", "C", KeyEvent.KEYCODE_BUTTON_Y, br, b * 1.15f, b * 0.6f, colorT = 0.66f)
+            list += PadItem("BTN_D", "D", KeyEvent.KEYCODE_BUTTON_X, br, 0f, b * 0.8f, colorT = 1f)
+            list += PadItem("BTN_SELECT", "COIN", KeyEvent.KEYCODE_BUTTON_SELECT, bc, -50f, 0f, PadKind.PILL)
+            list += PadItem("BTN_START", "START", KeyEvent.KEYCODE_BUTTON_START, bc, 50f, 0f, PadKind.PILL)
+        }
         else -> { // Master System, Game Gear, SG-1000
             list += PadItem("BTN_2", "2", SegaKeys.TWO, br, 0f, b / 3f, sizeFactor = 1.1f, colorT = 1f)
             list += PadItem("BTN_1", "1", SegaKeys.ONE, br, b * 1.3f, 0f, sizeFactor = 1.1f, colorT = 0f)

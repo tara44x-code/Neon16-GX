@@ -173,6 +173,8 @@ class ServerClient(baseUrl: String, private val token: String) {
                 "fds" -> GameSystem.FDS
                 "genesis", "megadrive", "md" -> GameSystem.GENESIS
                 "32x", "sega32x" -> GameSystem.SEGA_32X
+                "segacd", "megacd", "scd" -> GameSystem.SEGA_CD
+                "neogeo", "neo", "fbneo" -> GameSystem.NEO_GEO
                 "sms", "mastersystem" -> GameSystem.MASTER_SYSTEM
                 "gg", "gamegear" -> GameSystem.GAME_GEAR
                 "sg", "sg1000" -> GameSystem.SG1000

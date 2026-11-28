@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Downloads the libretro cores (Snes9x = SNES, FCEUmm = NES/FDS, Genesis Plus GX = Sega, PicoDrive = 32X) for each ABI
+# Downloads the libretro cores (Snes9x = SNES, FCEUmm = NES/FDS, Genesis Plus GX = Sega, PicoDrive = 32X, FinalBurn Neo = Neo Geo) for each ABI
 # into app/src/main/jniLibs so they ship inside the APK.
 # Snes9x and Genesis Plus GX are licensed for NON-COMMERCIAL use only -> this app must stay free.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BASE="https://buildbot.libretro.com/nightly/android/latest"
-CORES=("genesis_plus_gx" "snes9x" "fceumm" "picodrive")
+CORES=("genesis_plus_gx" "snes9x" "fceumm" "picodrive" "fbneo")
 ABIS=("arm64-v8a" "armeabi-v7a")
 
 tmp="$(mktemp -d)"

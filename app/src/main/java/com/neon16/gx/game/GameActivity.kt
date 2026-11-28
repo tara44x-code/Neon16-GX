@@ -254,6 +254,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 Variable("genesis_plus_gx_no_sprite_limit", noLimit),
                 Variable("genesis_plus_gx_lcd_filter", if (settings.ggLcd) "enabled" else "disabled"),
             )
+            com.neon16.gx.data.Core.FBNEO -> arrayOf()
             com.neon16.gx.data.Core.PICODRIVE -> arrayOf(
                 Variable("picodrive_sprlim", noLimit),
             )

@@ -256,7 +256,7 @@ private fun EmptyState(onAddFolder: () -> Unit, onAddFiles: () -> Unit) {
             Text("المكتبة فارغة", color = Neon.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(
                 "اختر المجلد اللي بيه ألعابك، والتطبيق يطلّع كل الألعاب اللي بداخله (وبالمجلدات الفرعية) ويتعرف عليها ويجيب أغلفتها تلقائياً.\n" +
-                    "SNES: sfc smc • NES: nes fds • سيجا: md gen bin smd sms gg sg • و zip",
+                    "SNES: sfc smc • NES: nes fds • سيجا: md gen bin smd 32x sms gg sg • Sega CD: chd cue iso • Neo Geo: zip neo",
                 color = Neon.TextDim, textAlign = TextAlign.Center, fontSize = 13.sp,
             )
             Spacer(Modifier.height(16.dp))

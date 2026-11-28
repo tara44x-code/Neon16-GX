@@ -162,6 +162,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun launch(game: Game, resume: Boolean, onReady: (Game, File, Boolean) -> Unit) {
         if (loadingGame != null) return
+        com.neon16.gx.data.BiosStore.missingMessage(getApplication(), game.system)?.let { error = it; return }
         viewModelScope.launch {
             loadingGame = game.title
             try {
