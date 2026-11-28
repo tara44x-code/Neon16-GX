@@ -151,8 +151,11 @@ private fun SectionTitle(text: String) =
 @Composable
 fun CoverImage(game: Game, art: LibretroUrls.Art, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
-    val file by produceState(CoverStore.cached(context, game, art), game.uri, game.crc, game.dbName, art) {
-        if (value == null) value = CoverStore.get(context, game, art)
+    // Box art first; a game with no box art shows its title screen or a screenshot instead.
+    val chain = if (art == LibretroUrls.Art.BOX)
+        listOf(LibretroUrls.Art.BOX, LibretroUrls.Art.TITLE, LibretroUrls.Art.SNAP) else listOf(art)
+    val file by produceState(chain.firstNotNullOfOrNull { CoverStore.cached(context, game, it) }, game.uri, game.crc, game.dbName, art) {
+        if (value == null) for (a in chain) { value = CoverStore.get(context, game, a); if (value != null) break }
     }
     val f = file
     if (f == null) {
@@ -192,16 +195,26 @@ private fun GameCard(game: Game, modifier: Modifier = Modifier, onClick: () -> U
 
 @Composable
 private fun CoverFallback(game: Game) {
+    // Each game gets its own colours (from its name) and big initials, so games without
+    // art never look alike.
+    val hue = ((game.title.hashCode().toLong() and 0xFFFFFFFFL) % 360).toFloat()
+    val c1 = androidx.compose.ui.graphics.Color.hsv(hue, 0.75f, 0.85f)
+    val c2 = androidx.compose.ui.graphics.Color.hsv((hue + 60f) % 360f, 0.8f, 0.45f)
+    val initials = com.neon16.gx.data.TitleMatch.base(game.title).split(' ', '-', ':')
+        .filter { it.firstOrNull()?.isLetterOrDigit() == true }.take(2).joinToString("") { it.first().uppercase() }
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Neon.Purple.copy(alpha = 0.55f), Neon.Bg, Neon.Cyan.copy(alpha = 0.35f)))
-        ),
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c1, Neon.Bg, c2))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            game.title, color = Neon.Text, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
-            fontSize = 14.sp, modifier = Modifier.padding(10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+            Text(initials.ifEmpty { "?" }, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
+                fontWeight = FontWeight.Black, fontSize = 44.sp)
+            Text(
+                game.title, color = Neon.Text, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Text(game.system.label, color = c1, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

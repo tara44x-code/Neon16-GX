@@ -38,6 +38,9 @@ data class Game(
     val snapUrls: List<String> get() = LibretroUrls.coverCandidates(system, dbName, headerName ?: fileTitle, LibretroUrls.Art.SNAP)
     val titleUrls: List<String> get() = LibretroUrls.coverCandidates(system, dbName, headerName ?: fileTitle, LibretroUrls.Art.TITLE)
 
+    /** A BIOS that ended up in the games folder ("[BIOS] Sega CD (USA)", neogeo.zip) is not a game. */
+    val isBios: Boolean get() = dbName?.startsWith("[BIOS]") == true || setName == "neogeo"
+
     /** Files downloaded from the user's server live inside the app (file:// uri). */
     val isLocal: Boolean get() = uri.startsWith("file:")
 
@@ -77,7 +80,14 @@ class LibraryRepository(private val context: Context) {
     fun load(): List<Game> = runCatching {
         val arr = JSONArray(file.readText())
         (0 until arr.length()).mapNotNull { runCatching { Game.fromJson(arr.getJSONObject(it)) }.getOrNull() }
+            .filterNot { it.isBios }
     }.getOrDefault(emptyList())
+
+    /** The same game found twice (two folders, zip + plain file): keep one, the one already played. */
+    private fun dedupe(games: List<Game>): List<Game> = games
+        .sortedWith(compareByDescending<Game> { it.lastPlayed }.thenByDescending { it.favorite })
+        .distinctBy { "${it.system.name}:${it.crc}" }
+        .sortedBy { it.title.lowercase() }
 
     @Synchronized
     fun save(games: List<Game>) {
@@ -115,9 +125,11 @@ class LibraryRepository(private val context: Context) {
             if (name.lowercase() in trackNames) return@mapNotNull null
             if (BiosStore.looksLikeBios(name)) { runCatching { BiosStore.import(context, u, name) }; return@mapNotNull null }
             val ext = name.substringAfterLast('.', "").lowercase()
-            runCatching { identify(u, name, ext, cueTracks[u.toString()].orEmpty()) }.getOrNull()?.copy(addedAt = System.currentTimeMillis())
+            runCatching { identify(u, name, ext, cueTracks[u.toString()].orEmpty()) }.getOrNull()
+                ?.takeUnless { g -> g.isBios.also { b -> if (b) runCatching { BiosStore.import(context, u, name) } } }
+                ?.copy(addedAt = System.currentTimeMillis())
         }
-        val result = (known.filterNot { k -> added.any { it.uri == k.uri } } + added).sortedBy { it.title.lowercase() }
+        val result = dedupe(known.filterNot { k -> added.any { it.uri == k.uri } } + added)
         save(result)
         added
     }
@@ -170,6 +182,7 @@ class LibraryRepository(private val context: Context) {
                 if (cached != null && (cached.dbName != null || !reidentify)) { found += cached; continue }
                 onProgress(name)
                 runCatching { identify(f.uri, name, ext, cueTracks[uri].orEmpty()) }.getOrNull()?.let {
+                    if (it.isBios) { runCatching { BiosStore.import(context, f.uri, name) }; return@let }
                     found += it.copy(
                         lastPlayed = cached?.lastPlayed ?: 0L, favorite = cached?.favorite ?: false,
                         playCount = cached?.playCount ?: 0, addedAt = cached?.addedAt ?: System.currentTimeMillis(),
@@ -181,7 +194,7 @@ class LibraryRepository(private val context: Context) {
 
         // Keep games from other folders the user added earlier.
         val otherFolders = known.values.filter { g -> found.none { it.uri == g.uri } && !g.uri.startsWith(treeUriPrefix(treeUri)) }
-        val result = (found + otherFolders).sortedBy { it.title.lowercase() }
+        val result = dedupe(found + otherFolders)
         save(result)
         result
     }
