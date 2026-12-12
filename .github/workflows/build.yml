@@ -41,7 +41,7 @@ jobs:
         run: |
           # Tolerate spaces / line breaks / stray characters picked up when pasting on a phone.
           CLEAN=$(printf '%s' "$KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=')
-          echo "keystore text length: ${#CLEAN} (expected 5752)"
+          echo "keystore text length: ${#CLEAN} (expected 1456)"
           printf '%s' "$CLEAN" | base64 -d > $RUNNER_TEMP/release.jks
           echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
 
