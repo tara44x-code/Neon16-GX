@@ -74,6 +74,37 @@ class MainActivity : ComponentActivity() {
     private val vm: LibraryViewModel by viewModels()
 
     private var crashReport by mutableStateOf<String?>(null)
+    private var update by mutableStateOf<com.neon16.gx.data.Updater.Release?>(null)
+    private var updateProgress by mutableStateOf<Float?>(null)
+    private var updateError by mutableStateOf<String?>(null)
+    private var checkedUpdate = false
+
+    /** Looks for a newer version on GitHub Releases once per app start. */
+    private fun checkForUpdate() {
+        if (checkedUpdate) return
+        checkedUpdate = true
+        lifecycleScope.launch {
+            update = withContext(Dispatchers.IO) { runCatching { com.neon16.gx.data.Updater.check() }.getOrNull() }
+        }
+    }
+
+    private fun startUpdate(r: com.neon16.gx.data.Updater.Release) {
+        if (!com.neon16.gx.data.Updater.canInstall(this)) {
+            updateError = "فعّل «السماح من هذا المصدر» للتطبيق، وارجع اضغط تحديث مرة ثانية."
+            com.neon16.gx.data.Updater.openInstallPermission(this)
+            return
+        }
+        updateError = null
+        updateProgress = 0f
+        lifecycleScope.launch {
+            val apk = withContext(Dispatchers.IO) {
+                runCatching { com.neon16.gx.data.Updater.download(this@MainActivity, r) { p -> runOnUiThread { updateProgress = p } } }
+            }
+            updateProgress = null
+            apk.onSuccess { com.neon16.gx.data.Updater.install(this@MainActivity, it) }
+                .onFailure { updateError = "فشل تنزيل التحديث: ${it.message}" }
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -103,6 +134,10 @@ class MainActivity : ComponentActivity() {
                     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
                     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
                     crashReport?.let { text -> CrashReportDialog(text) { crashReport = null } }
+                    LaunchedEffect(Unit) { checkForUpdate() }
+                    update?.let { r ->
+                        UpdateDialog(r, updateProgress, updateError, onUpdate = { startUpdate(r) }, onLater = { update = null; updateError = null })
+                    }
                     vm.resumePrompt?.let { (game, savedAt) ->
                         ResumeDialog(game.title, savedAt,
                             onContinue = { vm.resumePrompt = null; vm.launch(game, true) { g, rom, r -> GameActivity.start(this@MainActivity, g, rom, r) } },
@@ -511,6 +546,35 @@ private fun CrashReportDialog(text: String, onDismiss: () -> Unit) {
                 TextButton(onDismiss) { Text("إغلاق", color = Neon.TextDim) }
             }
         },
+    )
+}
+
+@Composable
+private fun UpdateDialog(
+    r: com.neon16.gx.data.Updater.Release, progress: Float?, error: String?,
+    onUpdate: () -> Unit, onLater: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (progress == null) onLater() },
+        containerColor = Neon.SurfaceHi,
+        title = { Text("اكو تحديث جديد ${r.tag}", color = Neon.Cyan, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("نسختك: ${BuildConfig.VERSION_NAME}", color = Neon.TextDim, fontSize = 13.sp)
+                if (r.notes.isNotBlank()) Box(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                    Text(r.notes, color = Neon.Text, fontSize = 13.sp)
+                }
+                if (r.size > 0) Text("الحجم: %.1f MB".format(r.size / 1048576f), color = Neon.TextDim, fontSize = 12.sp)
+                progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = Neon.Cyan) }
+                error?.let { Text(it, color = Neon.Magenta, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onUpdate, enabled = progress == null, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan)) {
+                Text(if (progress == null) "تحديث" else "ينزل…", color = Neon.Bg, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { if (progress == null) TextButton(onLater) { Text("لاحقاً", color = Neon.TextDim) } },
     )
 }
 

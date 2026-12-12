@@ -17,6 +17,8 @@ android {
         versionCode = 200 + run
         versionName = "2.0.$run"
         // Online-play relay (Cloudflare Worker, shared with DragonNES). Override with the RELAY_URL repo variable.
+        // GitHub repository whose Releases the app updates itself from.
+        buildConfigField("String", "UPDATE_REPO", "\"" + (System.getenv("GITHUB_REPOSITORY") ?: "tara44x-code/Neon16-GX") + "\"")
         buildConfigField("String", "RELAY_URL", "\"" + (System.getenv("RELAY_URL")?.takeIf { it.isNotBlank() } ?: "https://dragonnes-relay.tara44x.workers.dev") + "\"")
 
         ndk {

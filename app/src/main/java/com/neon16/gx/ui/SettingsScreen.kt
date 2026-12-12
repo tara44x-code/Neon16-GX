@@ -261,6 +261,20 @@ fun SettingsScreen(vm: LibraryViewModel, part: SettingsPart = SettingsPart.SETTI
         Section("حول") {
             DeveloperBadge(Modifier.fillMaxWidth(), height = 64.dp)
             Text("الإصدار ${com.neon16.gx.BuildConfig.VERSION_NAME}", color = Neon.TextDim, fontSize = 12.sp)
+            val scope = rememberCoroutineScope()
+            var upd by remember { mutableStateOf("") }
+            OutlinedButton(onClick = {
+                upd = "جاري التحقق…"
+                scope.launch {
+                    upd = withContext(Dispatchers.IO) {
+                        runCatching { com.neon16.gx.data.Updater.check() }.fold(
+                            { r -> if (r == null) "✓ عندك آخر نسخة" else "اكو تحديث ${r.tag} — سكّر التطبيق وافتحه حتى يطلعلك زر التحديث" },
+                            { "✕ تعذر التحقق: ${it.message}" },
+                        )
+                    }
+                }
+            }) { Text("التحقق من التحديثات", color = Neon.Cyan) }
+            if (upd.isNotEmpty()) Text(upd, color = Neon.TextDim, fontSize = 12.sp)
         }
         }
     }
