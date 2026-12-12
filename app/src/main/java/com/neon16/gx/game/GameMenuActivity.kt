@@ -205,8 +205,6 @@ class GameMenuActivity : ComponentActivity() {
                 }
             }
 
-            if (!inNetplay && settings.serverUrl.isNotBlank()) CloudSaves()
-
             Text("نسبة العرض", color = Neon.Cyan, fontWeight = FontWeight.Bold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectMode.entries.forEach { a ->
@@ -250,52 +248,6 @@ class GameMenuActivity : ComponentActivity() {
                 MenuButton("خروج", Icons.AutoMirrored.Filled.ExitToApp, Modifier.weight(1f)) { finishWith(ACTION_QUIT) }
             }
         }
-    }
-
-    /** Upload / download this game's progress to the user's own server (docs/SERVER_API.md). */
-    @Composable
-    private fun CloudSaves() {
-        val scope = rememberCoroutineScope()
-        var status by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
-        val auto = GameActivity.stateFile(this, game, GameActivity.AUTO_SLOT)
-        val sram = java.io.File(java.io.File(filesDir, "saves"), "${game.crc}.srm")
-        fun client() = com.neon16.gx.net.ServerClient(settings.serverUrl, settings.serverToken)
-        Text("الحفظ السحابي (سيرفرك)", color = Neon.Cyan, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
-                busy = true; status = "يرفع…"
-                scope.launch {
-                    status = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            val c = client()
-                            check(auto.exists()) { "ماكو نقطة محفوظة بعد" }
-                            c.uploadSave(game.crc, "state", auto.readBytes())
-                            if (sram.exists()) c.uploadSave(game.crc, "sram", sram.readBytes())
-                        }.fold({ "☁ تم الرفع للسيرفر" }, { "تعذر الرفع: ${it.message}" })
-                    }
-                    busy = false
-                }
-            }) { Text("☁ رفع", color = Neon.Cyan) }
-            Button(enabled = !busy, modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Neon.Magenta), onClick = {
-                busy = true; status = "ينزل…"
-                scope.launch {
-                    val r = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            val c = client()
-                            val state = c.downloadSave(game.crc, "state")
-                            auto.writeBytes(state)
-                            runCatching { sram.writeBytes(c.downloadSave(game.crc, "sram")) }
-                        }
-                    }
-                    busy = false
-                    r.onSuccess { finishWith(ACTION_LOAD, GameActivity.AUTO_SLOT) }
-                        .onFailure { status = "تعذر التنزيل: ${it.message}" }
-                }
-            }) { Text("☁ تنزيل وتحميل", color = Neon.Bg) }
-        }
-        status?.let { Text(it, color = Neon.TextDim, fontSize = 12.sp) }
     }
 
     /** FinalBurn Neo (Neo Geo) cheats: each cheat is a core option with a list of choices. */

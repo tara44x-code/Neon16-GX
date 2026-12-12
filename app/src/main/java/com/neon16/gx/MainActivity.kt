@@ -47,9 +47,10 @@ import androidx.lifecycle.lifecycleScope
 import com.neon16.gx.data.Game
 import com.neon16.gx.data.GameSystem
 import com.neon16.gx.game.GameActivity
-import com.neon16.gx.net.RemoteGame
-import com.neon16.gx.net.ServerClient
-import com.neon16.gx.net.ServerInfo
+import com.neon16.gx.net.LinkEntry
+import com.neon16.gx.net.LinkSources
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.neon16.gx.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -282,97 +283,164 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- server downloads
+    // ---------------------------------------------------------------- downloads from share links
 
     @Composable
     private fun DownloadsScreen(go: (Screen) -> Unit) {
-        val url = vm.settings.serverUrl
-        var info by remember { mutableStateOf<ServerInfo?>(null) }
-        var error by remember { mutableStateOf("") }
-        var loading by remember { mutableStateOf(false) }
-        var catalog by remember { mutableStateOf(emptyList<RemoteGame>()) }
-        var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
-        var filter by remember { mutableStateOf<GameSystem?>(null) }
         val scope = rememberCoroutineScope()
+        val clipboard = LocalClipboardManager.current
+        var link by rememberSaveable { mutableStateOf("") }
+        var saved by remember { mutableStateOf(vm.settings.savedLinks) }
+        // Folder navigation: each level = (title, entries).
+        var stack by remember { mutableStateOf(listOf<Pair<String, List<LinkEntry>>>()) }
+        var openedLink by remember { mutableStateOf("") }
+        var loading by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf("") }
+        val progress = remember { mutableStateMapOf<String, Float>() }
+        val done = remember { mutableStateMapOf<String, String>() }
 
-        fun load() {
-            if (url.isEmpty()) return
+        fun openLink(url: String) {
+            if (url.isBlank()) return
             loading = true; error = ""
             scope.launch {
-                val r = withContext(Dispatchers.IO) {
-                    runCatching { val c = ServerClient(url, vm.settings.serverToken); c.status() to c.games() }
-                }
+                val r = withContext(Dispatchers.IO) { runCatching { LinkSources.open(url) } }
                 loading = false
-                r.onSuccess { info = it.first; catalog = it.second }.onFailure { info = null; error = it.message ?: it.toString() }
+                r.onSuccess { entries ->
+                    openedLink = url.trim()
+                    stack = listOf(LinkSources.serviceName(url) to entries)
+                }.onFailure { error = it.message ?: it.toString() }
             }
         }
-        LaunchedEffect(url) { load() }
 
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (url.isEmpty()) {
-                NeonPanel(Modifier.fillMaxWidth(), glow = true) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ما ربطت سيرفر ألعاب بعد", color = Neon.Text, fontWeight = FontWeight.Bold)
-                        Text("حط رابط سيرفرك بالإعدادات ← سيرفر الألعاب (مثال: https://my-server.com أو http://192.168.1.10:8080). " +
-                            "تقدر تشغّل السيرفر الجاهز الموجود بمجلد server في المشروع.", color = Neon.TextDim, fontSize = 13.sp)
-                        Button({ go(Screen.SETTINGS) }, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan)) {
-                            Text("فتح الإعدادات", color = Neon.Bg)
+        fun openFolder(f: LinkEntry.FolderItem) {
+            loading = true; error = ""
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { runCatching { f.open() } }
+                loading = false
+                r.onSuccess { stack = stack + (f.name to it) }.onFailure { error = it.message ?: it.toString() }
+            }
+        }
+
+        fun download(f: LinkEntry.FileItem, playAfter: Boolean) {
+            progress[f.name] = 0f
+            vm.downloadLink(f, onProgress = { progress[f.name] = it }) { r ->
+                progress.remove(f.name)
+                r.onSuccess { games ->
+                    done[f.name] = if (games.size > 1) "✓ ${games.size} ألعاب" else "✓"
+                    if (playAfter && games.size == 1) play(games.first())
+                }.onFailure { done[f.name] = "✕ ${it.message}" }
+            }
+        }
+
+        BackHandler(enabled = stack.size > 1) { stack = stack.dropLast(1) }
+
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("نزّل ألعابك من رابط مشاركة: Google Drive أو Dropbox أو MEGA أو أي رابط مباشر. " +
+                "الملفات والمجلدات لازم تكون مشاركة «أي شخص لديه الرابط».", color = Neon.TextDim, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    link, { link = it }, Modifier.weight(1f), singleLine = true,
+                    placeholder = { Text("الصق الرابط هنا…") },
+                    leadingIcon = { Icon(Icons.Default.Link, null, tint = Neon.Cyan) },
+                    shape = RoundedCornerShape(14.dp),
+                )
+                IconButton({ clipboard.getText()?.text?.let { link = it.trim() } }) { Icon(Icons.Default.ContentPaste, "لصق", tint = Neon.Cyan) }
+                Button({ openLink(link) }, enabled = !loading && link.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan)) { Text("فتح", color = Neon.Bg, fontWeight = FontWeight.Bold) }
+            }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Neon.Magenta)
+            if (error.isNotEmpty()) Text("✕ $error", color = Color(0xFFFF5252), fontSize = 13.sp)
+
+            if (stack.isEmpty()) {
+                // Saved links
+                Text("روابطي", color = Neon.Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (saved.isEmpty()) Text("بعد ما تفتح رابط، تكدر تحفظه هنا حتى ترجعله بضغطة.", color = Neon.TextDim, fontSize = 12.sp)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(saved, key = { it.second }) { (name, url) ->
+                        NeonPanel(Modifier.fillMaxWidth(), radius = 14.dp) {
+                            Row(Modifier.clickable { link = url; openLink(url) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, null, tint = Neon.Magenta)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, color = Neon.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(LinkSources.serviceName(url), color = Neon.TextDim, fontSize = 11.sp)
+                                }
+                                IconButton({ saved = saved.filterNot { it.second == url }; vm.settings.savedLinks = saved }) {
+                                    Icon(Icons.Default.Delete, "حذف", tint = Neon.TextDim)
+                                }
+                            }
                         }
                     }
                 }
                 return@Column
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(info?.name ?: url, color = Neon.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        when {
-                            loading -> "جاري الاتصال…"
-                            info != null -> "● متصل" + (info?.motd?.takeIf { it.isNotEmpty() }?.let { " — $it" } ?: "")
-                            error.isNotEmpty() -> "✕ $error"
-                            else -> ""
-                        },
-                        color = if (info != null) Color(0xFF39FF14) else if (error.isNotEmpty()) Color(0xFFFF5252) else Neon.TextDim, fontSize = 13.sp,
-                    )
+
+            val (title, entries) = stack.last()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton({ stack = if (stack.size > 1) stack.dropLast(1) else emptyList() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Neon.Cyan)
                 }
-                OutlinedButton({ load() }) { Text("تحديث", color = Neon.Cyan) }
-            }
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Neon.Magenta)
-            progress?.let { (title, p) ->
-                Text("ينزل: $title", color = Neon.Text, fontSize = 13.sp)
-                if (p >= 0) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), color = Neon.Cyan)
-                else LinearProgressIndicator(Modifier.fillMaxWidth(), color = Neon.Cyan)
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { NeonChip("الكل (${catalog.size})", filter == null) { filter = null } }
-                items(GameSystem.entries.filter { s -> catalog.any { it.system == s } }) { s ->
-                    NeonChip("${s.shortLabel} (${catalog.count { it.system == s }})", filter == s) { filter = s }
+                Text(title, color = Neon.Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (saved.none { it.second == openedLink }) {
+                    TextButton({
+                        saved = saved + (stack.first().first + " • " + LinkSources.fileNameFromUrl(openedLink).take(24) to openedLink)
+                        vm.settings.savedLinks = saved
+                    }) { Text("★ حفظ الرابط", color = Neon.Magenta) }
                 }
+                val files = entries.filterIsInstance<LinkEntry.FileItem>().filter { isGameFile(it.name) && done[it.name] == null }
+                if (files.size > 1) TextButton({ files.forEach { download(it, false) } }) { Text("تنزيل الكل (${files.size})", color = Neon.Cyan) }
             }
-            if (info != null && catalog.isEmpty()) Text("ماكو ألعاب بكتالوج السيرفر", color = Neon.TextDim)
-            LazyVerticalGrid(GridCells.Adaptive(240.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(catalog.filter { filter == null || it.system == filter }, key = { it.system.name + it.id }) { rg ->
+            val shown = entries.filter { it is LinkEntry.FolderItem || isGameFile(it.name) }
+            if (shown.isEmpty()) Text("ماكو ألعاب مدعومة هنا.", color = Neon.TextDim)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(shown, key = { (if (it is LinkEntry.FolderItem) "d:" else "f:") + it.name }) { e ->
                     NeonPanel(Modifier.fillMaxWidth(), radius = 14.dp) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(rg.title, color = Neon.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(rg.system.label + (if (rg.size > 0) " • ${"%.1f".format(rg.size / 1048576f)} MB" else ""), color = Neon.TextDim, fontSize = 12.sp)
-                            if (rg.description.isNotEmpty()) Text(rg.description, color = Neon.TextDim, fontSize = 12.sp, maxLines = 2)
-                            Button(
-                                enabled = progress == null,
-                                colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan),
-                                onClick = {
-                                    progress = rg.title to 0f
-                                    vm.downloadFromServer(rg, onProgress = { progress = rg.title to it }) { r ->
-                                        progress = null
-                                        r.onSuccess { play(it) }.onFailure { error = "فشل التنزيل: ${it.message}" }
+                        when (e) {
+                            is LinkEntry.FolderItem -> Row(Modifier.fillMaxWidth().clickable { openFolder(e) }.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, null, tint = Neon.Magenta)
+                                Spacer(Modifier.width(10.dp))
+                                Text(e.name, color = Neon.Text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            }
+                            is LinkEntry.FileItem -> Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val ext = e.name.substringAfterLast('.', "").lowercase()
+                                    Text(GameSystem.fromExtension(ext)?.shortLabel ?: ext.uppercase(), color = Neon.Bg, fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Neon.Cyan).padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(e.name, color = Neon.Text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (e.size > 0) Text("%.1f MB".format(e.size / 1048576f), color = Neon.TextDim, fontSize = 11.sp)
                                     }
-                                },
-                            ) { Text("تنزيل وتشغيل", color = Neon.Bg, fontWeight = FontWeight.Bold) }
+                                    val p = progress[e.name]
+                                    val d = done[e.name]
+                                    when {
+                                        p != null -> Text(if (p >= 0) "${(p * 100).toInt()}%" else "…", color = Neon.Cyan)
+                                        d != null -> Text(d, color = if (d.startsWith("✓")) Color(0xFF39FF14) else Color(0xFFFF5252), fontSize = 12.sp,
+                                            maxLines = 2, modifier = Modifier.widthIn(max = 160.dp))
+                                        vm.isDownloaded(e.name) -> Text("✓ موجودة", color = Color(0xFF39FF14), fontSize = 12.sp)
+                                        else -> Button({ download(e, true) }, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan)) {
+                                            Text("تنزيل وتشغيل", color = Neon.Bg, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                progress[e.name]?.let { p ->
+                                    if (p >= 0) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), color = Neon.Cyan)
+                                    else LinearProgressIndicator(Modifier.fillMaxWidth(), color = Neon.Cyan)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun isGameFile(name: String): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext in GameSystem.allExtensions || ext == "zip"
     }
 
     // ---------------------------------------------------------------- netplay help

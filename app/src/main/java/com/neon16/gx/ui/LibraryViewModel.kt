@@ -85,25 +85,33 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Downloads a game from the user's server into the app and adds it to the library. */
-    fun downloadFromServer(remote: com.neon16.gx.net.RemoteGame, onProgress: (Float) -> Unit, onDone: (Result<Game>) -> Unit) {
+    /** Downloads one file from a share link into the app and adds the game(s) it holds. */
+    fun downloadLink(file: com.neon16.gx.net.LinkEntry.FileItem, onProgress: (Float) -> Unit, onDone: (Result<List<Game>>) -> Unit) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = File(app.filesDir, "roms").apply { mkdirs() }
-                    val safe = remote.fileName.replace(Regex("[^A-Za-z0-9._ ()\\[\\]-]"), "_").ifBlank { "game.bin" }
-                    val dest = File(dir, safe)
-                    com.neon16.gx.net.ServerClient(settings.serverUrl, settings.serverToken).download(remote, dest) { p ->
-                        viewModelScope.launch { onProgress(p) }
+                    val saved = com.neon16.gx.net.LinkSources.download(file, dir) { p -> viewModelScope.launch { onProgress(p) } }
+                    val added = repo.addDownloaded(saved, com.neon16.gx.data.TitleMatch.base(saved.name))
+                    if (added.isEmpty() && saved.exists()) {
+                        saved.delete()
+                        throw IllegalStateException("الملف مو لعبة مدعومة")
                     }
-                    repo.addLocal(dest, remote.title) ?: run { dest.delete(); throw IllegalStateException("صيغة اللعبة غير مدعومة") }
+                    added
                 }
             }
-            r.onSuccess { games = withContext(Dispatchers.IO) { repo.load() } }
+            if (r.isSuccess) {
+                games = withContext(Dispatchers.IO) { repo.load() }
+                prefetchCovers()
+            }
             onDone(r)
         }
     }
+
+    /** True if a file with this name was already downloaded into the app. */
+    fun isDownloaded(name: String): Boolean =
+        games.any { it.isLocal && (it.fileName.equals(name, true) || it.fileName.equals(name.substringBeforeLast('.') + ".zip", true)) }
 
     init {
         viewModelScope.launch {

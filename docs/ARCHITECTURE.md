@@ -27,7 +27,7 @@ extended [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (`libretr
 | Recording with chosen quality (480p–1440p), screenshots | `game/GameRecorder.kt`, `data/MediaSaver.kt` |
 | Two-player lockstep netplay: Wi-Fi (DNS-SD) and online (relay room code) | `net/`, `libretrodroid/src/main/cpp/netplay.h` |
 | Rewind, fast-forward, 4 save slots + thumbnails, auto resume, SRAM | `game/GameActivity.kt`, `game/GameMenuActivity.kt` |
-| Your own server: catalog downloads + cloud saves | `net/ServerClient.kt`, `server/server.js`, `docs/SERVER_API.md` |
+| Downloads from share links: Google Drive, Dropbox, MEGA (decrypted in-app), direct links; game packs unpacked | `net/LinkSources.kt`, `MainActivity.kt` (DownloadsScreen) |
 | Controller mapping, crash reports | `game/ControllerSetupActivity.kt`, `CrashReporter.kt` |
 
 ## Legal

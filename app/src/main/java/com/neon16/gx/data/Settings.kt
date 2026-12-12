@@ -144,14 +144,15 @@ class Settings(context: Context) {
         get() = p.getBoolean("turbo", true)
         set(v) = p.edit().putBoolean("turbo", v).apply()
 
-    /** Your own Neon16 server (game catalog + cloud saves), see docs/SERVER_API.md. */
-    var serverUrl: String
-        get() = p.getString("serverUrl", "") ?: ""
-        set(v) = p.edit().putString("serverUrl", v.trim().trimEnd('/')).apply()
-
-    var serverToken: String
-        get() = p.getString("serverToken", "") ?: ""
-        set(v) = p.edit().putString("serverToken", v.trim()).apply()
+    /** Share links (Google Drive, Dropbox, MEGA…) the player saved in the downloads page. */
+    var savedLinks: List<Pair<String, String>>
+        get() = runCatching {
+            val arr = org.json.JSONArray(p.getString("links", "[]"))
+            (0 until arr.length()).map { arr.getJSONObject(it).let { o -> o.optString("name") to o.getString("url") } }
+        }.getOrDefault(emptyList())
+        set(v) = p.edit().putString("links", org.json.JSONArray().apply {
+            v.forEach { (n, u) -> put(org.json.JSONObject().put("name", n).put("url", u)) }
+        }.toString()).apply()
 
     var autoResume: Boolean
         get() = p.getBoolean("autoResume", true)

@@ -152,6 +152,49 @@ class LibraryRepository(private val context: Context) {
         named
     }
 
+    /**
+     * Adds a downloaded file. A zip holding several games (a shared folder from Dropbox, a pack)
+     * is unpacked into separate games; BIOS files inside are installed as BIOS.
+     */
+    suspend fun addDownloaded(file: File, displayName: String): List<Game> = withContext(Dispatchers.IO) {
+        if (BiosStore.looksLikeBios(file.name)) {
+            runCatching { BiosStore.importBytes(context, file.readBytes(), file.name) }
+            file.delete()
+            return@withContext emptyList()
+        }
+        if (!file.name.lowercase().endsWith(".zip")) return@withContext listOfNotNull(addLocal(file, displayName))
+        val entries = runCatching {
+            java.util.zip.ZipFile(file).use { z -> z.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList() }
+        }.getOrDefault(emptyList())
+        val leaf = entries.map { it.substringAfterLast('/') }
+        val neoGeo = leaf.any { NeoGeo.looksLikeRomPart(it) } || NeoGeo.isKnownSet(context, file.name)
+        val games = leaf.filter { n ->
+            val ext = n.substringAfterLast('.', "").lowercase()
+            ext in GameSystem.allExtensions || ext == "zip" || BiosStore.looksLikeBios(n)
+        }
+        if (neoGeo || games.size <= 1) return@withContext listOfNotNull(addLocal(file, displayName))
+        // A pack: unpack every game next to the others, then add each one.
+        val dir = file.parentFile!!
+        val added = mutableListOf<Game>()
+        java.util.zip.ZipFile(file).use { z ->
+            for (e in z.entries().asSequence().filter { !it.isDirectory }) {
+                val name = e.name.substringAfterLast('/').replace(Regex("""[\\/:*?"<>|]"""), "_")
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext !in GameSystem.allExtensions && ext != "zip" && !BiosStore.looksLikeBios(name)) continue
+                val out = File(dir, name)
+                z.getInputStream(e).use { input -> out.outputStream().use { input.copyTo(it) } }
+                if (BiosStore.looksLikeBios(name)) {
+                    runCatching { BiosStore.importBytes(context, out.readBytes(), name) }
+                    out.delete()
+                    continue
+                }
+                addLocal(out, TitleMatch.base(name))?.let { added += it } ?: out.delete()
+            }
+        }
+        file.delete()
+        added
+    }
+
     /** Recursively scans a SAF folder. Already-known files are reused, so rescans are fast. */
     suspend fun scan(treeUri: Uri, reidentify: Boolean = true, onProgress: (String) -> Unit): List<Game> = withContext(Dispatchers.IO) {
         val known = load().associateBy { it.uri }

@@ -248,32 +248,6 @@ fun SettingsScreen(vm: LibraryViewModel, part: SettingsPart = SettingsPart.SETTI
             Text("زر ⏺ بالشريط العلوي داخل اللعبة يبدأ ويوقف التسجيل. الفيديو ينحفظ بالمعرض (Movies/Neon16).", color = Neon.TextDim, fontSize = 11.sp)
         }
 
-        Section("سيرفر الألعاب (كتالوج + حفظ سحابي)") {
-            val scope = rememberCoroutineScope()
-            var url by remember { mutableStateOf(s.serverUrl) }
-            var token by remember { mutableStateOf(s.serverToken) }
-            var test by remember { mutableStateOf("") }
-            Text("سيرفرك الخاص: ينزّل ألعاب للتطبيق ويحفظ تقدمك. الطريقة موضحة بملف docs/SERVER_API.md وبي سيرفر جاهز بمجلد server.",
-                color = Neon.TextDim, fontSize = 11.sp)
-            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("رابط السيرفر") }, placeholder = { Text("https://example.com", fontSize = 12.sp) })
-            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("رمز الدخول (اختياري)") })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan), onClick = {
-                    s.serverUrl = com.neon16.gx.net.ServerClient.normalize(url); s.serverToken = token; url = s.serverUrl
-                    test = "جاري الاختبار…"
-                    scope.launch {
-                        test = withContext(Dispatchers.IO) {
-                            runCatching { com.neon16.gx.net.ServerClient(s.serverUrl, s.serverToken).status() }
-                                .fold({ "✓ متصل: ${it.name} ${it.version}" }, { "✕ ${it.message}" })
-                        }
-                    }
-                }) { Text("حفظ واختبار", color = Neon.Bg) }
-                if (url.isNotEmpty()) TextButton({ url = ""; s.serverUrl = ""; test = "" }) { Text("إزالة", color = Neon.Magenta) }
-            }
-            if (test.isNotEmpty()) Text(test, color = if (test.startsWith("✓")) Neon.Cyan else Neon.TextDim, fontSize = 12.sp)
-        }
-
         Section("اللعب الأونلاين") {
             var relay by remember { mutableStateOf(s.relayUrl) }
             Text("سيرفر الأونلاين المدمج جاهز (نفس سيرفر NeonDrive و DragonNES). غيّره بس إذا عندك سيرفر خاص.", color = Neon.TextDim, fontSize = 11.sp)
