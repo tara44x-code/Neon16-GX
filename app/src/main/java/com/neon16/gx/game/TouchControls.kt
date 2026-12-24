@@ -251,6 +251,7 @@ fun TouchControls(
     playingMacro: String? = null,
     facingRight: Boolean = true,
     onFlip: () -> Unit = {},
+    autoFacing: Boolean = false,
 ) {
     val s = cfg.scale
     val items = remember(cfg) { padItems(cfg) }
@@ -305,7 +306,7 @@ fun TouchControls(
         if (macros.isNotEmpty()) {
             movable(MACRO_FLIP, Alignment.TopStart, TransformOrigin(0f, 0f), 0f, 58f) {
                 MacroPill(if (facingRight) "⇄  ←أنا→" else "⇄  ←أنا", active = false, haptics = cfg.haptics, onTap = onFlip,
-                    color = Neon.Cyan, text = if (facingRight) "اتجاهي ➡" else "⬅ اتجاهي")
+                    color = Neon.Cyan, text = (if (autoFacing) "🤖 " else "") + (if (facingRight) "اتجاهي ➡" else "⬅ اتجاهي"))
             }
             macros.forEachIndexed { i, (id, name) ->
                 movable(MACRO_PREFIX + id, Alignment.TopEnd, TransformOrigin(1f, 0f), 0f, 58f + i * 50f) {

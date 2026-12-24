@@ -72,6 +72,7 @@ public:
     bool unserializeState(int8_t *data, size_t size);
 
     std::pair<int8_t *, size_t> serializeSRAM();
+    int readMemory(unsigned id, int8_t *out, size_t max);
     jboolean unserializeSRAM(int8_t *data, size_t size);
 
     void onSurfaceCreated();

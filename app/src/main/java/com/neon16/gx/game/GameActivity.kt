@@ -162,6 +162,81 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
         macroPlayer.play(m) { runOnUiThread { if (playingMacro == m.id) playingMacro = null } }
     }
 
+    // ---------- Automatic facing ----------
+    private var facingProfile by mutableStateOf(com.neon16.gx.data.FacingProfile())
+    private var facingLearner by mutableStateOf<com.neon16.gx.data.FacingLearner?>(null)
+    private var learnLeft by mutableStateOf(0)
+    private var learnRight by mutableStateOf(0)
+    @Volatile private var facingTracker: com.neon16.gx.data.FacingTracker? = null
+    private val ramBuf = ByteArray(256 * 1024)
+    private val ramLock = Any()
+
+    /** Reads the console's work RAM into [ramBuf]; returns its length (0 = this core doesn't share it). */
+    private fun readRam(): Int =
+        if (!coreReady) 0 else runCatching { com.swordfish.libretrodroid.LibretroDroid.readMemory(2, ramBuf) }.getOrDefault(0)
+
+    private fun saveFacing(p: com.neon16.gx.data.FacingProfile) {
+        facingProfile = p
+        facingTracker = if (p.learned) com.neon16.gx.data.FacingTracker(p.candidates) else null
+        com.neon16.gx.data.FacingStore.save(this, game.crc, p)
+    }
+
+    private fun flipFacing() {
+        facingRight = !facingRight
+        // With auto on, a hand flip means the guess was wrong: teach the tracker.
+        val t = facingTracker
+        if (facingProfile.auto && t != null) {
+            val onLeft = facingRight
+            lifecycleScope.launch(Dispatchers.Default) {
+                synchronized(ramLock) { val n = readRam(); if (n > 0) t.correct(ramBuf, n, onLeft) }
+            }
+        }
+    }
+
+    private fun facingSample(playerOnLeft: Boolean) {
+        val l = facingLearner ?: return
+        synchronized(ramLock) {
+            val n = readRam()
+            if (n <= 0) {
+                facingLearner = null
+                message = "هذا المحاكي ما يسمح بقراءة ذاكرة اللعبة، استعمل زر ⇄ باليد"
+                return
+            }
+            l.add(ramBuf.copyOf(n), playerOnLeft)
+        }
+        learnLeft = l.leftCount; learnRight = l.rightCount
+    }
+
+    private fun finishFacingLearn(save: Boolean) {
+        val l = facingLearner ?: return
+        facingLearner = null
+        if (save) {
+            val c = l.candidates()
+            if (c.isEmpty()) {
+                message = "ما لكيت مكان الاتجاه — عيد التعليم، وخذ اللقطات بنفس الجولة وبأماكن مختلفة"
+            } else {
+                saveFacing(facingProfile.copy(candidates = c, auto = true))
+                message = "✓ تعلّم الاتجاه — هسه ⇄ يقلب بروحه 🤖"
+            }
+        }
+        macroPanelOpen = true
+    }
+
+    private fun startFacingPolling() {
+        lifecycleScope.launch(Dispatchers.Default) {
+            while (true) {
+                kotlinx.coroutines.delay(120)
+                val t = facingTracker ?: continue
+                if (!facingProfile.auto || facingLearner != null || !coreReady) continue
+                val side = synchronized(ramLock) {
+                    val n = readRam()
+                    if (n > 0) t.update(ramBuf, n) else null
+                } ?: continue
+                if (side != facingRight) runOnUiThread { facingRight = side }
+            }
+        }
+    }
+
     private fun stopMacroRecording(save: Boolean) {
         val rec = macroRecorder ?: return
         macroRecorder = null
@@ -195,6 +270,14 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             com.neon16.gx.data.MacroStore.save(this@GameActivity, game.crc, list)
         }
         override fun close() { macroPanelOpen = false; bindCallback = null }
+        override val facing get() = facingProfile
+        override fun startFacingLearn() {
+            macroPanelOpen = false
+            facingLearner = com.neon16.gx.data.FacingLearner()
+            learnLeft = 0; learnRight = 0
+        }
+        override fun setAutoFacing(on: Boolean) = saveFacing(facingProfile.copy(auto = on))
+        override fun setFlipKey(keyCode: Int) = saveFacing(facingProfile.copy(flipKey = keyCode))
     }
     private var aspect by mutableStateOf(AspectMode.ORIGINAL)
     private var message by mutableStateOf<String?>(null)
@@ -251,6 +334,11 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
         game = Game.fromJson(JSONObject(intent.getStringExtra(EXTRA_GAME)!!))
         macros = com.neon16.gx.data.MacroStore.load(this, game.crc)
+        com.neon16.gx.data.FacingStore.load(this, game.crc).let { p ->
+            facingProfile = p
+            facingTracker = if (p.learned) com.neon16.gx.data.FacingTracker(p.candidates) else null
+        }
+        startFacingPolling()
         romPath = intent.getStringExtra(EXTRA_ROM)!!
         settings = Settings(this)
         profile = DeviceProfiler.get(this)
@@ -356,7 +444,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
     @Composable
     private fun GameScreen() {
-        val showTouch = editingLayout || recordingMacro || touchOverride ?: when (settings.touchMode) {
+        val showTouch = editingLayout || recordingMacro || facingLearner != null || touchOverride ?: when (settings.touchMode) {
             TouchMode.AUTO -> gamepadName == null
             TouchMode.ALWAYS -> true
             TouchMode.HIDDEN -> false
@@ -401,7 +489,8 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                     onMacro = { playMacro(it) },
                     playingMacro = playingMacro,
                     facingRight = facingRight,
-                    onFlip = { facingRight = !facingRight },
+                    onFlip = { flipFacing() },
+                    autoFacing = facingProfile.auto && facingProfile.learned,
                     onMenu = ::openMenu,
                     onToggleFastForward = ::toggleFastForward,
                     onRewind = ::setRewinding,
@@ -415,6 +504,34 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                     onRecord = ::toggleRecording,
                 )
                 if (editingLayout) LayoutEditorPanel(Modifier.align(Alignment.Center))
+                facingLearner?.let { _ ->
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = 56.dp).widthIn(max = 460.dp).clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xEE0A1020)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("🎓 تعليم الاتجاه", color = Neon.Cyan, fontWeight = FontWeight.Bold)
+                        Text("وگّف شخصيتك يسار الخصم واضغط «أنا يسار»، وبعدين يمينه واضغط «أنا يمين». كرّرها ٣ مرات بأماكن مختلفة وبنفس الجولة.",
+                            color = Neon.TextDim, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Button(onClick = { facingSample(true) },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Neon.Cyan)) {
+                                Text("⬅ أنا يسار ($learnLeft)", color = Neon.Bg, fontWeight = FontWeight.Bold)
+                            }
+                            androidx.compose.material3.Button(onClick = { facingSample(false) },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Neon.Magenta)) {
+                                Text("أنا يمين ($learnRight) ➡", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.TextButton(onClick = { finishFacingLearn(true) }, enabled = learnLeft >= 2 && learnRight >= 2) {
+                                Text("✓ إنهاء", color = if (learnLeft >= 2 && learnRight >= 2) Neon.Cyan else Neon.TextDim, fontWeight = FontWeight.Bold)
+                            }
+                            androidx.compose.material3.TextButton(onClick = { finishFacingLearn(false) }) { Text("إلغاء", color = Neon.TextDim) }
+                        }
+                    }
+                }
                 if (recordingMacro) {
                     androidx.compose.foundation.layout.Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(RoundedCornerShape(16.dp))
@@ -1112,6 +1229,11 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             }
         }
         if (::retroView.isInitialized && isGamepad(event.source)) {
+            // A gamepad button linked to ⇄ flips the facing.
+            if (facingProfile.flipKey >= 0 && event.keyCode == facingProfile.flipKey) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) flipFacing()
+                return true
+            }
             // A gamepad button linked to a move button plays the whole move.
             macros.firstOrNull { it.bindKey == event.keyCode }?.let { m ->
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playMacro(m)

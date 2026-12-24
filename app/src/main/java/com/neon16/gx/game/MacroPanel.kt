@@ -41,6 +41,11 @@ interface MacroHost {
     fun bindName(keyCode: Int): String
     fun save(list: List<Macro>)
     fun close()
+    // Automatic facing
+    val facing: com.neon16.gx.data.FacingProfile
+    fun startFacingLearn()
+    fun setAutoFacing(on: Boolean)
+    fun setFlipKey(keyCode: Int)
 }
 
 private sealed class Page {
@@ -109,6 +114,7 @@ private fun ColumnScope.ListPage(
         OutlinedButton(onPresets) { Text("📋 حركات MK3 جاهزة", color = Neon.Magenta) }
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FacingCard(host)
         if (list.isEmpty()) Text("ما عندك أزرار بعد.", color = Neon.TextDim, modifier = Modifier.padding(8.dp))
         list.forEach { m ->
             Row(
@@ -133,6 +139,45 @@ private fun ColumnScope.ListPage(
             confirmButton = { TextButton({ onDelete(m); confirm = null }) { Text("حذف", color = Neon.Magenta) } },
             dismissButton = { TextButton({ confirm = null }) { Text("إلغاء", color = Neon.TextDim) } },
         )
+    }
+}
+
+@Composable
+private fun FacingCard(host: MacroHost) {
+    val f = host.facing
+    var binding by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Neon.SurfaceHi)
+            .border(1.dp, Neon.Cyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("🤖 الاتجاه التلقائي", color = Neon.Cyan, fontWeight = FontWeight.Bold)
+                Text(
+                    if (f.learned) "متعلّم لهاي اللعبة — يقلب ⇄ بروحه" else "علّمه مرة وحدة لهاي اللعبة، وبعدها يقلب ⇄ بروحه",
+                    color = Neon.TextDim, fontSize = 11.sp,
+                )
+            }
+            if (f.learned) Switch(checked = f.auto, onCheckedChange = { host.setAutoFacing(it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Neon.Cyan))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ host.startFacingLearn() }) {
+                Text(if (f.learned) "🎓 إعادة التعليم" else "🎓 تعليم الاتجاه", color = Neon.Cyan)
+            }
+            OutlinedButton({ binding = true; host.startBind { k -> binding = false; host.setFlipKey(k) } }) {
+                Text(
+                    when {
+                        binding -> "اضغط زر باليد…"
+                        f.flipKey >= 0 -> "🎮 ⇄ = ${host.bindName(f.flipKey)}"
+                        else -> "🎮 ربط ⇄ بزر اليد"
+                    },
+                    color = Neon.Magenta,
+                )
+            }
+            if (f.flipKey >= 0) TextButton({ host.setFlipKey(-1) }) { Text("إلغاء الربط", color = Neon.TextDim) }
+        }
     }
 }
 
