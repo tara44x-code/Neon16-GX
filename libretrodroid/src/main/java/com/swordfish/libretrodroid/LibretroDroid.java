@@ -148,6 +148,9 @@ public class LibretroDroid {
     public static native byte[] serializeSRAM();
     public static native boolean unserializeSRAM(byte[] sram);
 
+    /** Copies the core's memory region [id] (RETRO_MEMORY_*) into [out]; returns bytes copied, 0 if none, -1 if no core. */
+    public static native int readMemory(int id, byte[] out);
+
     public static native void updateVariable(Variable variable);
     public static native Variable[] getVariables();
 

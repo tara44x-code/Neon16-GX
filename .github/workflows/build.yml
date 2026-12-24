@@ -53,7 +53,7 @@ jobs:
             ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*" --rerun-tasks
 
       - name: Move-button (macro) tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.game.MacroTest"
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.game.*"
 
       - name: Build release APK
         env:

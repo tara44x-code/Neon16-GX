@@ -282,6 +282,24 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
     return nullptr;
 }
 
+JNIEXPORT jint JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_readMemory(
+    JNIEnv* env,
+    jclass obj,
+    jint id,
+    jbyteArray out
+) {
+    try {
+        jsize max = env->GetArrayLength(out);
+        jbyte* data = env->GetByteArrayElements(out, nullptr);
+        int n = LibretroDroid::getInstance().readMemory((unsigned) id, (int8_t*) data, (size_t) max);
+        env->ReleaseByteArrayElements(out, data, 0);
+        return n;
+    } catch (std::exception &exception) {
+        LOGE("Error in readMemory: %s", exception.what());
+    }
+    return -1;
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_reset(
     JNIEnv* env,
     jclass obj

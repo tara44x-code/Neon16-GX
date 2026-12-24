@@ -183,6 +183,17 @@ std::pair<int8_t*, size_t> LibretroDroid::serializeSRAM() {
     return std::pair(data, size);
 }
 
+int LibretroDroid::readMemory(unsigned id, int8_t *out, size_t max) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    if (!core) return -1;
+    size_t size = core->retro_get_memory_size(id);
+    void *data = core->retro_get_memory_data(id);
+    if (data == nullptr || size == 0) return 0;
+    size_t n = size < max ? size : max;
+    memcpy(out, data, n);
+    return (int) n;
+}
+
 void LibretroDroid::onSurfaceChanged(unsigned int width, unsigned int height) {
     LOGD("Performing libretrodroid onSurfaceChanged");
     video->updateScreenSize(width, height);
