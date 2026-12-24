@@ -187,6 +187,7 @@ fun padItems(cfg: ControlsConfig): List<PadItem> {
 
 const val MACRO_PREFIX = "MACRO_"
 const val MACRO_FLIP = "MACRO_FLIP"
+const val MACRO_FIGHTER = "MACRO_FIGHTER"
 
 /** A move button: one tap plays the whole move. */
 @Composable
@@ -200,7 +201,7 @@ private fun MacroPill(
     val shape = RoundedCornerShape(14.dp)
     val lit = pressed || active
     Box(
-        Modifier.height(40.dp).widthIn(min = 84.dp, max = 190.dp)
+        Modifier.height(40.dp).widthIn(min = 84.dp, max = 144.dp)
             .background(if (lit) color.copy(alpha = 0.55f) else Neon.Surface.copy(alpha = 0.7f), shape)
             .border(2.dp, color, shape)
             .pointerInput(Unit) {
@@ -226,6 +227,7 @@ fun controlLabel(cfg: ControlsConfig, id: String): String = when (id) {
     CtrlIds.TOP -> "الشريط العلوي"
     CtrlIds.DPAD -> "الأسهم"
     MACRO_FLIP -> "زر الاتجاه ⇄"
+    MACRO_FIGHTER -> "زر الشخصية 👤"
     else -> padItems(cfg).firstOrNull { it.id == id }?.label?.let { "زر $it" } ?: id
 }
 
@@ -252,6 +254,8 @@ fun TouchControls(
     facingRight: Boolean = true,
     onFlip: () -> Unit = {},
     autoFacing: Boolean = false,
+    fighterLabel: String? = null,
+    onFighter: () -> Unit = {},
 ) {
     val s = cfg.scale
     val items = remember(cfg) { padItems(cfg) }
@@ -303,13 +307,18 @@ fun TouchControls(
         }
 
         // Move buttons (special moves / fatalities made by the player) + the facing switch.
-        if (macros.isNotEmpty()) {
+        if (macros.isNotEmpty() || fighterLabel != null) {
+            if (fighterLabel != null) movable(MACRO_FIGHTER, Alignment.TopStart, TransformOrigin(0f, 0f), 0f, 104f) {
+                MacroPill(fighterLabel, active = false, haptics = cfg.haptics, onTap = onFighter,
+                    color = Neon.Magenta, text = "👤 $fighterLabel ▾")
+            }
             movable(MACRO_FLIP, Alignment.TopStart, TransformOrigin(0f, 0f), 0f, 58f) {
                 MacroPill(if (facingRight) "⇄  ←أنا→" else "⇄  ←أنا", active = false, haptics = cfg.haptics, onTap = onFlip,
                     color = Neon.Cyan, text = (if (autoFacing) "🤖 " else "") + (if (facingRight) "اتجاهي ➡" else "⬅ اتجاهي"))
             }
             macros.forEachIndexed { i, (id, name) ->
-                movable(MACRO_PREFIX + id, Alignment.TopEnd, TransformOrigin(1f, 0f), 0f, 58f + i * 50f) {
+                // Five per column, more columns toward the middle; each can be moved like any button.
+                movable(MACRO_PREFIX + id, Alignment.TopEnd, TransformOrigin(1f, 0f), (i / 5) * 150f, 58f + (i % 5) * 46f) {
                     MacroPill(name, active = playingMacro == id, haptics = cfg.haptics, onTap = { onMacro(id) })
                 }
             }
