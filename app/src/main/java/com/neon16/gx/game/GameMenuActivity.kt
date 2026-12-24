@@ -78,6 +78,7 @@ class GameMenuActivity : ComponentActivity() {
         const val ACTION_QUIT = "quit"
         const val ACTION_TOUCH = "touch"
         const val ACTION_EDIT_LAYOUT = "layout"
+        const val ACTION_MACROS = "macros"
         const val ACTION_SCREENSHOT = "shot"
         const val SLOTS = 4
 
@@ -242,6 +243,8 @@ class GameMenuActivity : ComponentActivity() {
                 MenuButton("أزرار اللمس", Icons.Default.TouchApp, Modifier.weight(1f)) { finishWith(ACTION_TOUCH) }
                 MenuButton("أماكن الأزرار", Icons.Default.OpenWith, Modifier.weight(1f)) { finishWith(ACTION_EDIT_LAYOUT) }
             }
+            // Move buttons: one tap = a whole special move / fatality (Mortal Kombat & co.)
+            MenuButton("أزرار الحركات والفتلات", Icons.Default.SportsMma, Modifier.fillMaxWidth()) { finishWith(ACTION_MACROS) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MenuButton("لقطة شاشة", Icons.Default.PhotoCamera, Modifier.weight(1f)) { finishWith(ACTION_SCREENSHOT) }
                 MenuButton("إعادة", Icons.Default.RestartAlt, Modifier.weight(1f)) { finishWith(ACTION_RESET) }
