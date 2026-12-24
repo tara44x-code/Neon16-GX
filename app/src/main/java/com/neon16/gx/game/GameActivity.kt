@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
@@ -134,6 +137,14 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
     // ---------- Move buttons (macros) ----------
     private var macros by mutableStateOf<List<com.neon16.gx.data.Macro>>(emptyList())
+    private var activeFighter by mutableStateOf("")
+    private var fighterPicker by mutableStateOf(false)
+    private val activeMacros get() = macros.filter { it.fighter == activeFighter }
+
+    private fun chooseFighter(f: String) {
+        activeFighter = f
+        com.neon16.gx.data.MacroStore.saveActive(this, game.crc, f)
+    }
     private var macroPanelOpen by mutableStateOf(false)
     private var facingRight by mutableStateOf(true)
     private var playingMacro by mutableStateOf<String?>(null)
@@ -243,7 +254,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
         recordingMacro = false
         val steps = rec.steps()
         if (save && steps.isNotEmpty()) {
-            recordedMacro = com.neon16.gx.data.Macro(name = "حركة مسجّلة", steps = steps)
+            recordedMacro = com.neon16.gx.data.Macro(name = "حركة مسجّلة", steps = steps, fighter = activeFighter)
         } else if (save) {
             message = "ما تسجّل شي — اضغط الأزرار وانت تسجل"
         }
@@ -334,6 +345,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
         game = Game.fromJson(JSONObject(intent.getStringExtra(EXTRA_GAME)!!))
         macros = com.neon16.gx.data.MacroStore.load(this, game.crc)
+        activeFighter = com.neon16.gx.data.MacroStore.loadActive(this, game.crc)
         com.neon16.gx.data.FacingStore.load(this, game.crc).let { p ->
             facingProfile = p
             facingTracker = if (p.learned) com.neon16.gx.data.FacingTracker(p.candidates) else null
@@ -485,7 +497,9 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                         macroRecorder?.dpad(x, y)
                         if (coreReady) retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x, y)
                     },
-                    macros = macros.map { it.id to it.name },
+                    macros = activeMacros.map { it.id to it.name },
+                    fighterLabel = if (macros.isEmpty()) null else activeFighter.ifEmpty { "عام" },
+                    onFighter = { fighterPicker = !fighterPicker },
                     onMacro = { playMacro(it) },
                     playingMacro = playingMacro,
                     facingRight = facingRight,
@@ -556,8 +570,27 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 ) { Icon(Icons.Default.Menu, "القائمة", tint = Neon.Cyan, modifier = Modifier.size(18.dp)) }
             }
 
+            if (fighterPicker) {
+                val names = (listOf("") + macros.map { it.fighter } + activeFighter).distinct()
+                Column(
+                    Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 150.dp).widthIn(max = 240.dp)
+                        .heightIn(max = 260.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xF00A1020))
+                        .border(1.5.dp, Neon.Magenta, RoundedCornerShape(14.dp))
+                        .verticalScroll(rememberScrollState()).padding(6.dp),
+                ) {
+                    names.forEach { f ->
+                        val n = macros.count { it.fighter == f }
+                        Text((if (f == activeFighter) "● " else "   ") + f.ifEmpty { "عام" } + " ($n)",
+                            color = if (f == activeFighter) Neon.Magenta else Neon.Text, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth().clickable { chooseFighter(f); fighterPicker = false }.padding(10.dp))
+                    }
+                    Text("＋ إضافة شخصية / حركات", color = Neon.Cyan, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().clickable { fighterPicker = false; macroPanelOpen = true }.padding(10.dp))
+                }
+            }
             if (macroPanelOpen) {
                 MacroPanel(macroHost, macros, recordedMacro, onRecordedUsed = { recordedMacro = null },
+                    active = activeFighter, onActive = { chooseFighter(it) },
                     modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp))
             }
             if (isRecording) RecordingBadge(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 14.dp))
@@ -1235,7 +1268,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 return true
             }
             // A gamepad button linked to a move button plays the whole move.
-            macros.firstOrNull { it.bindKey == event.keyCode }?.let { m ->
+            activeMacros.firstOrNull { it.bindKey == event.keyCode }?.let { m ->
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playMacro(m)
                 return true
             }

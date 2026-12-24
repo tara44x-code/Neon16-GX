@@ -57,7 +57,10 @@ private sealed class Page {
 private val HOLD_CHOICES = listOf(17, 34, 50, 84, 150, 300, 500, 1000, 2000, 3000, 4000)
 
 @Composable
-fun MacroPanel(host: MacroHost, macros: List<Macro>, recorded: Macro?, onRecordedUsed: () -> Unit, modifier: Modifier = Modifier) {
+fun MacroPanel(
+    host: MacroHost, macros: List<Macro>, recorded: Macro?, onRecordedUsed: () -> Unit,
+    active: String, onActive: (String) -> Unit, modifier: Modifier = Modifier,
+) {
     var list by remember { mutableStateOf(macros) }
     var page by remember { mutableStateOf<Page>(Page.List) }
     LaunchedEffect(recorded) {
@@ -74,12 +77,15 @@ fun MacroPanel(host: MacroHost, macros: List<Macro>, recorded: Macro?, onRecorde
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when (val p = page) {
-            Page.List -> ListPage(host, list,
-                onNew = { page = Page.Edit(null, Macro(name = "حركة ${list.size + 1}", steps = emptyList())) },
+            Page.List -> ListPage(host, list, active, onActive,
+                onNew = { page = Page.Edit(null, Macro(name = "حركة ${list.count { it.fighter == active } + 1}", steps = emptyList(), fighter = active)) },
+                onDeleteFighter = { f -> store(list.filterNot { it.fighter == f }); onActive("") },
                 onEdit = { page = Page.Edit(it, it) },
                 onDelete = { m -> store(list.filterNot { it.id == m.id }) },
                 onPresets = { page = Page.Presets })
-            Page.Presets -> PresetsPage(host, onBack = { page = Page.List }) { added -> store(list + added); page = Page.List }
+            Page.Presets -> PresetsPage(host, list, active, onBack = { page = Page.List }) { added, fighter ->
+                store(list + added); onActive(fighter); page = Page.List
+            }
             is Page.Edit -> EditPage(host, p.draft, isNew = p.original == null,
                 onChange = { page = p.copy(draft = it) },
                 onCancel = { page = Page.List },
@@ -101,10 +107,14 @@ private fun Header(title: String, onClose: (() -> Unit)?) {
 
 @Composable
 private fun ColumnScope.ListPage(
-    host: MacroHost, list: List<Macro>,
+    host: MacroHost, all: List<Macro>, active: String, onActive: (String) -> Unit,
+    onDeleteFighter: (String) -> Unit,
     onNew: () -> Unit, onEdit: (Macro) -> Unit, onDelete: (Macro) -> Unit, onPresets: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<Macro?>(null) }
+    var confirmFighter by remember { mutableStateOf(false) }
+    val list = all.filter { it.fighter == active }
+    val fighters = (listOf("") + all.map { it.fighter } + active).distinct()
     Header("أزرار الحركات", host::close)
     Text("كل زر يسوي حركة كاملة بضغطة وحدة. زر ⇄ على الشاشة يقلب الاتجاه لما شخصيتك تصير يمين الخصم.",
         color = Neon.TextDim, fontSize = 12.sp)
@@ -113,9 +123,19 @@ private fun ColumnScope.ListPage(
         Button(host::startRecording, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3B3B))) { Text("⏺ تسجيل حركة", color = Color.White) }
         OutlinedButton(onPresets) { Text("📋 حركات MK3 جاهزة", color = Neon.Magenta) }
     }
+    // Every fighter keeps its own buttons; only the chosen one's show on screen.
+    Text("👤 الشخصية (أزرارها بس تطلع على الشاشة):", color = Neon.TextDim, fontSize = 11.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        fighters.forEach { f ->
+            val n = all.count { it.fighter == f }
+            Chip((if (f.isEmpty()) "عام" else f) + " ($n)", f == active) { onActive(f) }
+        }
+    }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FacingCard(host)
-        if (list.isEmpty()) Text("ما عندك أزرار بعد.", color = Neon.TextDim, modifier = Modifier.padding(8.dp))
+        if (list.isEmpty()) Text(
+            if (active.isEmpty()) "ما عندك أزرار عامة. اختار «📋 حركات MK3 جاهزة» وحدد شخصية." else "ما عندك أزرار لـ $active بعد.",
+            color = Neon.TextDim, modifier = Modifier.padding(8.dp))
         list.forEach { m ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Neon.SurfaceHi).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -132,6 +152,14 @@ private fun ColumnScope.ListPage(
             }
         }
     }
+    if (active.isNotEmpty() && list.isNotEmpty())
+        TextButton({ confirmFighter = true }) { Text("🗑 حذف كل أزرار $active", color = Neon.TextDim, fontSize = 12.sp) }
+    if (confirmFighter) AlertDialog(
+        onDismissRequest = { confirmFighter = false }, containerColor = Neon.SurfaceHi,
+        text = { Text("تحذف كل أزرار $active (${list.size})؟", color = Neon.Text) },
+        confirmButton = { TextButton({ onDeleteFighter(active); confirmFighter = false }) { Text("حذف", color = Neon.Magenta) } },
+        dismissButton = { TextButton({ confirmFighter = false }) { Text("إلغاء", color = Neon.TextDim) } },
+    )
     confirm?.let { m ->
         AlertDialog(
             onDismissRequest = { confirm = null }, containerColor = Neon.SurfaceHi,
@@ -327,9 +355,13 @@ private fun ColumnScope.EditPage(
 }
 
 @Composable
-private fun ColumnScope.PresetsPage(host: MacroHost, onBack: () -> Unit, onAdd: (List<Macro>) -> Unit) {
-    var fighter by remember { mutableStateOf(Umk3Presets.fighters.first()) }
-    val checked = remember(fighter) { mutableStateMapOf<String, Boolean>().apply { fighter.moves.forEach { put(it.name, true) } } }
+private fun ColumnScope.PresetsPage(
+    host: MacroHost, existing: List<Macro>, active: String,
+    onBack: () -> Unit, onAdd: (List<Macro>, String) -> Unit,
+) {
+    var fighter by remember { mutableStateOf(Umk3Presets.fighters.firstOrNull { it.name == active } ?: Umk3Presets.fighters.first()) }
+    val checked = remember(fighter) { mutableStateMapOf<String, Boolean>() }
+    val have = existing.filter { it.fighter == fighter.name }.map { it.name }.toSet()
     Header("حركات Ultimate MK3 جاهزة", null)
     Text(MkLayout.describe(host.system), color = Neon.TextDim, fontSize = 11.sp)
     if (host.system.isMegaDrive && !host.sixButtons)
@@ -337,38 +369,48 @@ private fun ColumnScope.PresetsPage(host: MacroHost, onBack: () -> Unit, onAdd: 
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Umk3Presets.fighters.forEach { f -> Chip(f.name, f == fighter) { fighter = f } }
     }
+    Text("أشّر على الحركات اللي تريدها أزرار على الشاشة (أي عدد):", color = Neon.TextDim, fontSize = 11.sp)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        fighter.moves.forEach { mv ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked[mv.name] == true, { checked[mv.name] = it })
-                Column(Modifier.weight(1f)) {
-                    Text(mv.name, color = Neon.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(mv.cmd.replace("[", "مسك ").replace("]", "فلت ").replace("~", " لمدة ms") +
-                        (if (mv.note.isNotEmpty()) "  •  ${mv.note}" else ""), color = Neon.TextDim, fontSize = 11.sp)
+        fighter.moves.groupBy { it.cat }.forEach { (cat, moves) ->
+            val free = moves.filter { it.name !in have }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(cat.label, color = Neon.Magenta, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (free.isNotEmpty()) {
+                    val all = free.all { checked[it.name] == true }
+                    TextButton({ free.forEach { checked[it.name] = !all } }) { Text(if (all) "إلغاء الكل" else "الكل", color = Neon.Cyan, fontSize = 12.sp) }
+                }
+            }
+            moves.forEach { mv ->
+                val added = mv.name in have
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(added || checked[mv.name] == true, { checked[mv.name] = it }, enabled = !added)
+                    Column(Modifier.weight(1f)) {
+                        Text(mv.name + if (added) "  ✓ مضافة" else "", color = if (added) Neon.TextDim else Neon.Text,
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(mv.cmd.replace("[", "مسك ").replace("]", "فلت ").replace("~", " لمدة ms") +
+                            (if (mv.note.isNotEmpty()) "  •  ${mv.note}" else ""), color = Neon.TextDim, fontSize = 11.sp)
+                    }
                 }
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val chosen = fighter.moves.filter { checked[it.name] == true }
+        val chosen = fighter.moves.filter { checked[it.name] == true && it.name !in have }
         Button(
             enabled = chosen.isNotEmpty(),
             onClick = {
                 onAdd(chosen.map { mv ->
-                    Macro(name = shortName(fighter.name, mv.name), steps = MkLayout.parse(host.system, mv.cmd))
-                })
+                    Macro(
+                        name = mv.name,
+                        steps = MkLayout.parse(host.system, mv.cmd, mv.cat.gapMs).map { it.copy(holdMs = if (it.holdMs == MacroStep.DEFAULT_HOLD) mv.cat.holdMs else it.holdMs) },
+                        fighter = fighter.name,
+                    )
+                }, fighter.name)
             },
             colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan),
-        ) { Text("إضافة (${chosen.size})", color = Neon.Bg, fontWeight = FontWeight.Bold) }
+        ) { Text("إضافة (${chosen.size}) لـ ${fighter.name}", color = Neon.Bg, fontWeight = FontWeight.Bold) }
         TextButton(onBack) { Text("رجوع", color = Neon.TextDim) }
     }
-}
-
-/** Button text on screen: the move name without the English part, e.g. "رمح" or "فتلاتي 1". */
-private fun shortName(fighter: String, move: String): String {
-    val arabic = move.split(' ').takeWhile { w -> w.any { it in '\u0600'..'\u06FF' } || w.all { it.isDigit() } }.joinToString(" ")
-    val who = fighter.substringBefore(' ').take(9)
-    return "${arabic.ifBlank { move }.take(12)} $who"
 }
 
 @Composable

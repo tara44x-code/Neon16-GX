@@ -24,6 +24,31 @@ class MacroTest {
         }
     }
 
+    @Test fun everyPresetIsWellFormed() {
+        val actions = MkAction.entries.map { it.name }.toSet()
+        for (f in Umk3Presets.fighters) {
+            val names = f.moves.map { it.name }
+            assertEquals("${f.name}: duplicate move names", names.size, names.toSet().size)
+            for (mv in f.moves) for (tok in mv.cmd.trim().split(Regex("[\\s,]+"))) {
+                val body = tok.removePrefix("[").removePrefix("]").substringBefore('~')
+                if (tok.startsWith("[") || tok.startsWith("]")) { assertTrue("${f.name} ${mv.name}: $tok", body in actions); continue }
+                for (part in body.split('+')) assertTrue(
+                    "${f.name} ${mv.name}: bad token $tok",
+                    part in actions || (part.isNotEmpty() && part.all { it in "UDFB" }),
+                )
+            }
+        }
+        assertEquals(24, Umk3Presets.fighters.size)
+        assertTrue(Umk3Presets.fighters.sumOf { f -> f.moves.count { it.cat == Umk3Presets.Cat.BRUTALITY } } == 24)
+    }
+
+    @Test fun brutalityHasElevenHitsSlowEnough() {
+        val sc = Umk3Presets.fighters.first { it.name == "Scorpion" }.moves.first { it.cat == Umk3Presets.Cat.BRUTALITY }
+        val steps = MkLayout.parse(snes, sc.cmd, sc.cat.gapMs)
+        assertEquals(11, steps.size)
+        assertTrue(steps.all { it.gapMs == 117 })
+    }
+
     @Test fun everyPresetLeavesNothingPressed() {
         for (f in Umk3Presets.fighters) for (mv in f.moves) {
             val ev = run(Macro(name = "t", steps = MkLayout.parse(snes, mv.cmd), speed = 4f), true)
