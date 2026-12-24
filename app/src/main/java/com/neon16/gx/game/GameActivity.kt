@@ -131,6 +131,71 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
     private var fastForward by mutableStateOf(false)
     private var gamepadName by mutableStateOf<String?>(null)
     private var touchOverride by mutableStateOf<Boolean?>(null)   // set from the pause menu for this session
+
+    // ---------- Move buttons (macros) ----------
+    private var macros by mutableStateOf<List<com.neon16.gx.data.Macro>>(emptyList())
+    private var macroPanelOpen by mutableStateOf(false)
+    private var facingRight by mutableStateOf(true)
+    private var playingMacro by mutableStateOf<String?>(null)
+    private var recordingMacro by mutableStateOf(false)
+    private var recordedMacro by mutableStateOf<com.neon16.gx.data.Macro?>(null)
+    @Volatile private var macroRecorder: MacroRecorder? = null
+    private var bindCallback: ((Int) -> Unit)? = null
+    private val macroPlayer by lazy {
+        MacroPlayer(
+            sendKey = { code, pressed ->
+                if (coreReady) retroView.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code)
+            },
+            sendDpad = { x, y -> if (coreReady) retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x, y) },
+            facingRight = { facingRight },
+        )
+    }
+
+    private fun playMacro(id: String) {
+        val m = macros.firstOrNull { it.id == id } ?: return
+        playMacro(m)
+    }
+
+    private fun playMacro(m: com.neon16.gx.data.Macro) {
+        if (!coreReady || m.steps.isEmpty()) return
+        playingMacro = m.id
+        macroPlayer.play(m) { runOnUiThread { if (playingMacro == m.id) playingMacro = null } }
+    }
+
+    private fun stopMacroRecording(save: Boolean) {
+        val rec = macroRecorder ?: return
+        macroRecorder = null
+        recordingMacro = false
+        val steps = rec.steps()
+        if (save && steps.isNotEmpty()) {
+            recordedMacro = com.neon16.gx.data.Macro(name = "حركة مسجّلة", steps = steps)
+        } else if (save) {
+            message = "ما تسجّل شي — اضغط الأزرار وانت تسجل"
+        }
+        macroPanelOpen = true
+    }
+
+    private val macroHost = object : MacroHost {
+        override val system get() = game.system
+        override val sixButtons get() = settings.sixButtonPad
+        override val padKeys: List<Pair<String, Int>>
+            get() = padItems(controlsConfig().copy(sixButtons = true, turbo = false))
+                .filter { !it.turbo }.distinctBy { it.keyCode }.map { it.label to it.keyCode }
+        override fun test(m: com.neon16.gx.data.Macro) = playMacro(m)
+        override fun startRecording() {
+            macroPanelOpen = false
+            macroRecorder = MacroRecorder(facingRight)
+            recordingMacro = true
+            message = "⏺ سوِّ الحركة بأزرار الشاشة، وبعدين اضغط «إيقاف وحفظ»"
+        }
+        override fun startBind(onKey: (Int) -> Unit) { bindCallback = onKey }
+        override fun bindName(keyCode: Int) = KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
+        override fun save(list: List<com.neon16.gx.data.Macro>) {
+            macros = list
+            com.neon16.gx.data.MacroStore.save(this@GameActivity, game.crc, list)
+        }
+        override fun close() { macroPanelOpen = false; bindCallback = null }
+    }
     private var aspect by mutableStateOf(AspectMode.ORIGINAL)
     private var message by mutableStateOf<String?>(null)
     private var lastSram: ByteArray? = null
@@ -185,6 +250,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
         hideSystemBars()
 
         game = Game.fromJson(JSONObject(intent.getStringExtra(EXTRA_GAME)!!))
+        macros = com.neon16.gx.data.MacroStore.load(this, game.crc)
         romPath = intent.getStringExtra(EXTRA_ROM)!!
         settings = Settings(this)
         profile = DeviceProfiler.get(this)
@@ -290,7 +356,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
 
     @Composable
     private fun GameScreen() {
-        val showTouch = editingLayout || touchOverride ?: when (settings.touchMode) {
+        val showTouch = editingLayout || recordingMacro || touchOverride ?: when (settings.touchMode) {
             TouchMode.AUTO -> gamepadName == null
             TouchMode.ALWAYS -> true
             TouchMode.HIDDEN -> false
@@ -324,9 +390,18 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                     cfg = controlsConfig(),
                     fastForward = fastForward,
                     onKey = { code, pressed ->
+                        macroRecorder?.key(code, pressed)
                         if (coreReady) retroView.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code)
                     },
-                    onDpad = { x, y -> if (coreReady) retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x, y) },
+                    onDpad = { x, y ->
+                        macroRecorder?.dpad(x, y)
+                        if (coreReady) retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x, y)
+                    },
+                    macros = macros.map { it.id to it.name },
+                    onMacro = { playMacro(it) },
+                    playingMacro = playingMacro,
+                    facingRight = facingRight,
+                    onFlip = { facingRight = !facingRight },
                     onMenu = ::openMenu,
                     onToggleFastForward = ::toggleFastForward,
                     onRewind = ::setRewinding,
@@ -340,6 +415,21 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                     onRecord = ::toggleRecording,
                 )
                 if (editingLayout) LayoutEditorPanel(Modifier.align(Alignment.Center))
+                if (recordingMacro) {
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xE6200010)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("⏺ يسجّل…", color = Color(0xFFFF3B3B), fontWeight = FontWeight.Bold)
+                        androidx.compose.material3.Button(
+                            onClick = { stopMacroRecording(true) },
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Neon.Magenta),
+                        ) { Text("إيقاف وحفظ", color = Color.White) }
+                        androidx.compose.material3.TextButton(onClick = { stopMacroRecording(false) }) { Text("إلغاء", color = Neon.TextDim) }
+                    }
+                }
             } else {
                 // Controls hidden: keep a faint menu button so the player is never stuck.
                 Box(
@@ -349,6 +439,10 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                 ) { Icon(Icons.Default.Menu, "القائمة", tint = Neon.Cyan, modifier = Modifier.size(18.dp)) }
             }
 
+            if (macroPanelOpen) {
+                MacroPanel(macroHost, macros, recordedMacro, onRecordedUsed = { recordedMacro = null },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp))
+            }
             if (isRecording) RecordingBadge(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 14.dp))
             if (netStatus != null) NetplayBadge(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 14.dp))
 
@@ -571,6 +665,8 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
     private fun openMenu() {
         if (menuOpening) return
         menuOpening = true
+        macroPlayer.stop()
+        if (recordingMacro) stopMacroRecording(false)
         lifecycleScope.launch(safe) {
             pendingFrame = grabFrame()
             withContext(Dispatchers.Default) { saveSram(); saveAutoState() }
@@ -665,6 +761,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             GameMenuActivity.ACTION_NET_HOST_ONLINE -> startHostingOnline()
             GameMenuActivity.ACTION_NET_JOIN_ONLINE -> startJoiningOnline(data.getStringExtra(GameMenuActivity.RES_NET_CODE) ?: return)
             GameMenuActivity.ACTION_NET_SHARE -> shareRoomCode()
+            GameMenuActivity.ACTION_MACROS -> { macroPanelOpen = true }
             GameMenuActivity.ACTION_EDIT_LAYOUT -> { editingLayout = true; message = "اضغط أي زر واسحبه لمكانه، وغيّر حجمه من اللوحة" }
             GameMenuActivity.ACTION_SCREENSHOT -> pendingFrame?.let { saveScreenshot(it) } ?: takeScreenshot()
         }
@@ -923,7 +1020,8 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("تعديل أماكن الأزرار", color = Neon.Cyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("المحدد: ${controlLabel(cfg, id)} • اضغط أي زر حتى تحدده واسحبه لمكانه", color = Neon.TextDim, fontSize = 12.sp)
+            val idLabel = macros.firstOrNull { MACRO_PREFIX + it.id == id }?.let { "زر ${it.name}" } ?: controlLabel(cfg, id)
+            Text("المحدد: $idLabel • اضغط أي زر حتى تحدده واسحبه لمكانه", color = Neon.TextDim, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("الحجم", color = Neon.Text, fontSize = 13.sp)
                 androidx.compose.material3.Slider(
@@ -1006,7 +1104,19 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
         has(source, InputDevice.SOURCE_GAMEPAD) || has(source, InputDevice.SOURCE_JOYSTICK)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Waiting for a gamepad button to link to a move button.
+        bindCallback?.let { cb ->
+            if (isGamepad(event.source) && event.keyCode != KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP) { bindCallback = null; cb(event.keyCode) }
+                return true
+            }
+        }
         if (::retroView.isInitialized && isGamepad(event.source)) {
+            // A gamepad button linked to a move button plays the whole move.
+            macros.firstOrNull { it.bindKey == event.keyCode }?.let { m ->
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playMacro(m)
+                return true
+            }
             if (gamepadName == null) gamepadName = event.device?.name ?: "Gamepad"
             val port = ((event.device?.controllerNumber ?: 1) - 1).coerceAtLeast(0)
 

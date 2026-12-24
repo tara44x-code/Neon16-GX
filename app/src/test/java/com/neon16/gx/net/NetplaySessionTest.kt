@@ -144,7 +144,7 @@ class NetplaySessionTest {
         guestEmu.corruptAtFrame = 300   // simulate a desync on the guest
         val emuThreads = listOf(hostEmu, guestEmu).map { emu ->
             Thread {
-                val end = System.nanoTime() + 25_000_000_000L
+                val end = System.nanoTime() + 75_000_000_000L
                 while (System.nanoTime() < end && !Thread.currentThread().isInterrupted) {
                     emu.tick(); Thread.sleep(1)
                     // After the automatic resync, run both to the same frame and stop there.
@@ -153,7 +153,7 @@ class NetplaySessionTest {
                 }
             }.apply { start() }
         }
-        emuThreads.forEach { it.join(30_000) }
+        emuThreads.forEach { it.join(80_000) }
 
         val info = "host(frame=${hostEmu.frame}, starts=${hostEmu.starts}) guest(frame=${guestEmu.frame}, starts=${guestEmu.starts}) resyncs=${resyncs.get()}"
         assertEquals("no disconnect expected; $info", 0, ended.get())

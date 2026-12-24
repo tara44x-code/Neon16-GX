@@ -185,10 +185,47 @@ fun padItems(cfg: ControlsConfig): List<PadItem> {
     return list
 }
 
+const val MACRO_PREFIX = "MACRO_"
+const val MACRO_FLIP = "MACRO_FLIP"
+
+/** A move button: one tap plays the whole move. */
+@Composable
+private fun MacroPill(
+    label: String, active: Boolean, haptics: Boolean, onTap: () -> Unit,
+    color: Color = Neon.Magenta, text: String = label,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    val tap by rememberUpdatedState(onTap)
+    val shape = RoundedCornerShape(14.dp)
+    val lit = pressed || active
+    Box(
+        Modifier.height(40.dp).widthIn(min = 84.dp, max = 190.dp)
+            .background(if (lit) color.copy(alpha = 0.55f) else Neon.Surface.copy(alpha = 0.7f), shape)
+            .border(2.dp, color, shape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    pressed = true
+                    if (haptics) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    tap()   // fire on touch, not on release: timing matters in a fight
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (lit) Neon.Bg else Neon.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}
+
 /** Human names for the layout editor. */
 fun controlLabel(cfg: ControlsConfig, id: String): String = when (id) {
     CtrlIds.TOP -> "الشريط العلوي"
     CtrlIds.DPAD -> "الأسهم"
+    MACRO_FLIP -> "زر الاتجاه ⇄"
     else -> padItems(cfg).firstOrNull { it.id == id }?.label?.let { "زر $it" } ?: id
 }
 
@@ -209,6 +246,11 @@ fun TouchControls(
     recording: Boolean = false,
     onScreenshot: () -> Unit = {},
     onRecord: () -> Unit = {},
+    macros: List<Pair<String, String>> = emptyList(),
+    onMacro: (String) -> Unit = {},
+    playingMacro: String? = null,
+    facingRight: Boolean = true,
+    onFlip: () -> Unit = {},
 ) {
     val s = cfg.scale
     val items = remember(cfg) { padItems(cfg) }
@@ -255,6 +297,19 @@ fun TouchControls(
                         item.keyCode, cfg.haptics, item.turbo, onKey)
                     PadKind.PILL -> PillButton(item.label, item.keyCode, cfg.haptics, onKey, 72.dp, 30.dp)
                     PadKind.SHOULDER -> PillButton(item.label, item.keyCode, cfg.haptics, onKey, 92.dp * s, 40.dp * s)
+                }
+            }
+        }
+
+        // Move buttons (special moves / fatalities made by the player) + the facing switch.
+        if (macros.isNotEmpty()) {
+            movable(MACRO_FLIP, Alignment.TopStart, TransformOrigin(0f, 0f), 0f, 58f) {
+                MacroPill(if (facingRight) "⇄  ←أنا→" else "⇄  ←أنا", active = false, haptics = cfg.haptics, onTap = onFlip,
+                    color = Neon.Cyan, text = if (facingRight) "اتجاهي ➡" else "⬅ اتجاهي")
+            }
+            macros.forEachIndexed { i, (id, name) ->
+                movable(MACRO_PREFIX + id, Alignment.TopEnd, TransformOrigin(1f, 0f), 0f, 58f + i * 50f) {
+                    MacroPill(name, active = playingMacro == id, haptics = cfg.haptics, onTap = { onMacro(id) })
                 }
             }
         }
