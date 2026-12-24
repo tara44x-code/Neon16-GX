@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,6 +63,8 @@ fun MacroPanel(host: MacroHost, macros: List<Macro>, recorded: Macro?, onRecorde
     Column(
         modifier.fillMaxHeight().widthIn(max = 440.dp).clip(RoundedCornerShape(18.dp))
             .background(Neon.Surface.copy(alpha = 0.96f)).border(1.5.dp, Neon.Magenta, RoundedCornerShape(18.dp))
+            // Touches on the panel must not reach the game's touch buttons underneath.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final).changes.forEach { it.consume() } } }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
