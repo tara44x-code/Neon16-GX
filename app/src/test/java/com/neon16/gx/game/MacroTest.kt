@@ -21,7 +21,16 @@ class MacroTest {
         for (sys in listOf(snes, md)) for (f in Umk3Presets.fighters) for (m in f.moves) {
             val steps = MkLayout.parse(sys, m.cmd)
             assertTrue("${f.name} ${m.name}", steps.isNotEmpty())
-            assertTrue("${f.name} ${m.name} ends with keys still held", steps.last().held.isEmpty() || m.cmd.contains("~"))
+        }
+    }
+
+    @Test fun everyPresetLeavesNothingPressed() {
+        for (f in Umk3Presets.fighters) for (mv in f.moves) {
+            val ev = run(Macro(name = "t", steps = MkLayout.parse(snes, mv.cmd), speed = 4f), true)
+            ev.filter { it[0] == '+' || it[0] == '-' }.groupBy { it.drop(1) }.forEach { (k, l) ->
+                assertEquals("${f.name} ${mv.name} key $k", l.count { it[0] == '+' }, l.count { it[0] == '-' })
+            }
+            assertEquals("${f.name} ${mv.name}", "d0,0", ev.last { it.startsWith("d") })
         }
     }
 
