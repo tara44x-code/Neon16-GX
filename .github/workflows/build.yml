@@ -52,6 +52,9 @@ jobs:
           ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*" || \
             ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.net.*" --rerun-tasks
 
+      - name: Move-button (macro) tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests "com.neon16.gx.game.MacroTest"
+
       - name: Build release APK
         env:
           RELAY_URL: ${{ vars.RELAY_URL }}
