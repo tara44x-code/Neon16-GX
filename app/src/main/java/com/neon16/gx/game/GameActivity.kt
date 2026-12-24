@@ -141,7 +141,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
     private var fighterPicker by mutableStateOf(false)
     private val activeMacros get() = macros.filter { it.fighter == activeFighter }
 
-    private fun setActiveFighter(f: String) {
+    private fun chooseFighter(f: String) {
         activeFighter = f
         com.neon16.gx.data.MacroStore.saveActive(this, game.crc, f)
     }
@@ -582,7 +582,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
                         val n = macros.count { it.fighter == f }
                         Text((if (f == activeFighter) "● " else "   ") + f.ifEmpty { "عام" } + " ($n)",
                             color = if (f == activeFighter) Neon.Magenta else Neon.Text, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.fillMaxWidth().clickable { setActiveFighter(f); fighterPicker = false }.padding(10.dp))
+                            modifier = Modifier.fillMaxWidth().clickable { chooseFighter(f); fighterPicker = false }.padding(10.dp))
                     }
                     Text("＋ إضافة شخصية / حركات", color = Neon.Cyan, fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth().clickable { fighterPicker = false; macroPanelOpen = true }.padding(10.dp))
@@ -590,7 +590,7 @@ class GameActivity : ComponentActivity(), InputManager.InputDeviceListener {
             }
             if (macroPanelOpen) {
                 MacroPanel(macroHost, macros, recordedMacro, onRecordedUsed = { recordedMacro = null },
-                    active = activeFighter, onActive = { setActiveFighter(it) },
+                    active = activeFighter, onActive = { chooseFighter(it) },
                     modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp))
             }
             if (isRecording) RecordingBadge(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 14.dp))
